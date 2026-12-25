@@ -10,9 +10,8 @@
    * fullscreen so non-macOS layouts stay pixel-identical to native chrome.
    */
   --titlebar-height: 0px;
-  --chrome-top: 1.5rem;
-  --header-top: 1rem;
-  --header-top-lg: 1.5rem;
+  --chrome-top: max(1.5rem, calc(var(--titlebar-height) + 0.75rem));
+  --header-top: max(1rem, calc(var(--titlebar-height) + 0.5rem));
 
   /*
    * the two families tailwind's `font-sans` and `font-mono` are built on
@@ -142,19 +141,13 @@
  */
 :root[data-platform="darwin"]:not([data-fullscreen="true"]) {
   --titlebar-height: 38px;
-  --chrome-top: calc(var(--titlebar-height) + 0.75rem);
-  --header-top: calc(var(--titlebar-height) + 0.5rem);
-  --header-top-lg: calc(var(--titlebar-height) + 0.75rem);
 }
 
 :root[data-platform="darwin"]:not([data-fullscreen="true"]) .app-drag {
   -webkit-app-region: drag;
-  app-region: drag;
-  -webkit-user-select: none;
   user-select: none;
 }
 
 :root[data-platform="darwin"]:not([data-fullscreen="true"]) .app-no-drag {
   -webkit-app-region: no-drag;
-  app-region: no-drag;
 }

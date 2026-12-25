@@ -1,5 +1,5 @@
 import { cn } from "@/lib/utils"
-import { useEffect, useState } from "react"
+import { useEffect, useLayoutEffect, useState } from "react"
 
 /**
  * macOS hiddenInset window drag region and platform/fullscreen coordinator.
@@ -9,15 +9,8 @@ import { useEffect, useState } from "react"
  * the web view. Without an explicit `-webkit-app-region: drag` strip, the
  * window cannot be dragged with the mouse at all.
  *
- * This component:
- * 1. Marks `<html data-platform="darwin">` and `<html data-fullscreen="...">`
- *    so CSS variables (`--titlebar-height`, `--chrome-top`, `--header-top`)
- *    reserve clean clearance below the traffic lights outside fullscreen and
- *    collapse to 0px on Windows, Linux, and macOS fullscreen.
- * 2. Renders a fixed 38px drag strip at the very top of the viewport (below
- *    `z-50` overlays/dialogs/`DownloadsPanel`), staying transparent at rest
- *    and adding a subtle frosted surface once the page scrolls so scrolled
- *    content never clashes visually with the traffic lights.
+ * Applies `data-platform="darwin"` and `data-fullscreen` synchronously in
+ * `useLayoutEffect` so the first frame paints with safe traffic-light clearance.
  */
 export function WindowTitlebar() {
   const isMacOS = Boolean(
@@ -26,7 +19,7 @@ export function WindowTitlebar() {
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [scrolled, setScrolled] = useState(false)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!isMacOS) return
 
     const root = document.documentElement
@@ -34,28 +27,32 @@ export function WindowTitlebar() {
     root.dataset.fullscreen = "false"
 
     let active = true
+    let hasEvent = false
     const windowApi = window.electronAPI?.window
 
-    if (windowApi?.isFullscreen) {
-      windowApi
-        .isFullscreen()
-        .then((response) => {
-          if (!active) return
-          const full = Boolean(response?.success && response.data?.isFullscreen)
-          setIsFullscreen(full)
-          root.dataset.fullscreen = full ? "true" : "false"
-        })
-        .catch(() => {
-          // Leave default non-fullscreen state if IPC is unavailable.
-        })
-    }
-
-    const unsubscribe = windowApi?.onFullscreenChange?.((full) => {
-      if (!active) return
+    const applyFullscreen = (full: boolean) => {
       const next = Boolean(full)
       setIsFullscreen(next)
       root.dataset.fullscreen = next ? "true" : "false"
+    }
+
+    // Subscribe before invoking `isFullscreen()` so an early push transition
+    // cannot be missed or clobbered by a slower initial promise response.
+    const unsubscribe = windowApi?.onFullscreenChange?.((full) => {
+      if (!active) return
+      hasEvent = true
+      applyFullscreen(full)
     })
+
+    windowApi
+      ?.isFullscreen?.()
+      .then((response) => {
+        if (!active || hasEvent) return
+        applyFullscreen(Boolean(response?.success && response.data?.isFullscreen))
+      })
+      .catch(() => {
+        // Leave default non-fullscreen state if IPC is unavailable.
+      })
 
     return () => {
       active = false

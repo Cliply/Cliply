@@ -79,7 +79,7 @@ export function DownloadsPanel() {
 
       if (!(target instanceof Element)) return
       if (panelRef.current?.contains(target)) return
-      if (target.closest("[data-downloads-toggle]")) return
+      if (target.closest("[data-downloads-toggle], [data-window-titlebar]")) return
 
       setPanelOpen(false)
     }
@@ -182,7 +182,7 @@ export function DownloadsPanel() {
               onClick={() => clearFinished()}
               disabled={!hasFinished}
               className={cn(
-                "app-no-drag font-mono text-[11px] leading-4 text-slate-500 transition-colors duration-200",
+                "font-mono text-[11px] leading-4 text-slate-500 transition-colors duration-200",
                 "hover:text-cyan-700 dark:text-slate-400 dark:hover:text-cyan-300",
                 "disabled:pointer-events-none disabled:opacity-40",
                 "focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/40"

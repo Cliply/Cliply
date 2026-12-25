@@ -48,7 +48,7 @@ function giveYouTubeEmbedsAReferer(cliplyApp) {
 // create main window
 function createWindow(cliplyApp) {
   // create browser window
-  cliplyApp.mainWindow = new BrowserWindow({
+  const win = new BrowserWindow({
     width: 1200,
     height: 800,
     minWidth: 800,
@@ -72,22 +72,23 @@ function createWindow(cliplyApp) {
       ? { trafficLightPosition: MACOS_TRAFFIC_LIGHT_POSITION }
       : {})
   })
+  cliplyApp.mainWindow = win
 
   cliplyApp.giveYouTubeEmbedsAReferer()
 
   // notify the renderer when native fullscreen changes so macOS can collapse
   // its hiddenInset titlebar clearance when traffic lights hide
   const notifyFullscreen = (isFullscreen) => {
-    if (cliplyApp.mainWindow && !cliplyApp.mainWindow.isDestroyed()) {
-      cliplyApp.mainWindow.webContents.send(
+    if (!win.isDestroyed() && !win.webContents?.isDestroyed?.()) {
+      win.webContents.send(
         IPC_CHANNELS.WINDOW_FULLSCREEN_CHANGED,
         isFullscreen
       )
     }
   }
 
-  cliplyApp.mainWindow.on("enter-full-screen", () => notifyFullscreen(true))
-  cliplyApp.mainWindow.on("leave-full-screen", () => notifyFullscreen(false))
+  win.on("enter-full-screen", () => notifyFullscreen(true))
+  win.on("leave-full-screen", () => notifyFullscreen(false))
 
   // window event handlers
   cliplyApp.mainWindow.on("closed", cliplyApp.onWindowClosed)

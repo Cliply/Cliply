@@ -781,7 +781,10 @@ class IPCHandlers {
     // is told now and the download answers later
     if (!this.potInstaller || !this.potInstaller.canInstall()) return false
 
-    const needed = !this.engine.getPotPaths()
+    const needed =
+      typeof this.potInstaller.isCurrentInstalled === "function"
+        ? !this.potInstaller.isCurrentInstalled()
+        : !this.engine.getPotPaths()
 
     this.potInstaller
       .ensureInstalled()

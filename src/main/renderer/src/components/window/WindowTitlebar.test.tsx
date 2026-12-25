@@ -129,6 +129,49 @@ describe("WindowTitlebar", () => {
     expect(document.documentElement.dataset.fullscreen).toBe("false")
   })
 
+  it("never lets a delayed initial isFullscreen() response clobber an earlier push event", async () => {
+    let listener: ((isFullscreen: boolean) => void) | null = null
+    let resolveInitial: ((value: unknown) => void) | null = null
+    const isFullscreen = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveInitial = resolve
+        })
+    )
+    const onFullscreenChange = vi.fn((cb: (full: boolean) => void) => {
+      listener = cb
+      return vi.fn()
+    })
+
+    ;(window as unknown as Record<string, unknown>).electronAPI = {
+      platform: {
+        isWindows: false,
+        isMacOS: true,
+        isLinux: false,
+        platform: "darwin",
+        arch: "arm64",
+        versions: {}
+      },
+      window: { isFullscreen, onFullscreenChange }
+    }
+
+    const { container } = render(<WindowTitlebar />)
+
+    act(() => {
+      listener?.(true)
+    })
+    expect(container.querySelector("[data-window-titlebar]")).toBeNull()
+    expect(document.documentElement.dataset.fullscreen).toBe("true")
+
+    await act(async () => {
+      resolveInitial?.({ success: true, data: { isFullscreen: false } })
+      await Promise.resolve()
+    })
+
+    expect(container.querySelector("[data-window-titlebar]")).toBeNull()
+    expect(document.documentElement.dataset.fullscreen).toBe("true")
+  })
+
   it("adds a frosted surface when scrolled so content does not clash with traffic lights", async () => {
     ;(window as unknown as Record<string, unknown>).electronAPI = {
       platform: {

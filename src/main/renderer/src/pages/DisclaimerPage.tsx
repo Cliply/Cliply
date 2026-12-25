@@ -17,12 +17,12 @@ export function DisclaimerPage() {
       {/* Content */}
       <div className="relative z-10 min-h-screen px-4 py-16">
         {/* Mode toggle - top right */}
-        <div className="absolute top-[var(--chrome-top)] right-6 app-no-drag">
+        <div className="absolute top-[var(--chrome-top)] right-6">
           <ModeToggle />
         </div>
 
         {/* Back button - top left */}
-        <div className="absolute top-[var(--chrome-top)] left-6 app-no-drag">
+        <div className="absolute top-[var(--chrome-top)] left-6">
           <Link
             to="/"
             className="text-sm text-slate-600 dark:text-slate-400 hover:text-cyan-600 dark:hover:text-cyan-400 transition-colors"
