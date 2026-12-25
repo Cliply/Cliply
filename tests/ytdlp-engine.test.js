@@ -50,9 +50,10 @@ function containsSequence(args, sequence) {
 }
 
 describe("common args", () => {
-  test("wires up deno, ffmpeg and the quiet/newline flags", () => {
+  test("wires up deno, ffmpeg, ignore-config and the quiet/newline flags", () => {
     const args = buildCommonArgs(PATHS)
 
+    expect(args).toContain("--ignore-config")
     expect(args).toContain("--no-js-runtimes")
     expect(valueAfter(args, "--js-runtimes")).toBe("deno:/res/binaries/deno/deno")
     expect(valueAfter(args, "--ffmpeg-location")).toBe("/res/binaries/ffmpeg")
@@ -751,29 +752,50 @@ describe("audio language args", () => {
   })
 
   test("a simple-platform download never grows a language filter", () => {
-    const args = buildArgs("simple", {
+    const withoutSelector = buildArgs("simple", {
       ...PATHS,
       url: "https://tiktok.com/@a/video/1",
       outputDir: "/downloads",
       audioLanguage: "hi"
     })
 
-    expect(valueAfter(args, "-f")).toBe("best")
-    expect(args.filter((arg) => arg === "-f")).toHaveLength(1)
+    expect(withoutSelector).not.toContain("-f")
+
+    const withSelector = buildArgs("simple", {
+      ...PATHS,
+      url: "https://tiktok.com/@a/video/1",
+      outputDir: "/downloads",
+      formatSelector: "b",
+      audioLanguage: "hi"
+    })
+
+    expect(valueAfter(withSelector, "-f")).toBe("b")
+    expect(withSelector.filter((arg) => arg === "-f")).toHaveLength(1)
   })
 })
 
 describe("simple platform args", () => {
-  test("uses -f best with no format picking", () => {
+  test("delegates format picking to yt-dlp defaults when no selector is given", () => {
     const args = buildArgs("simple", {
       ...PATHS,
       url: "https://tiktok.com/@a/video/1",
       outputDir: "/downloads"
     })
 
-    expect(valueAfter(args, "-f")).toBe("best")
+    expect(args).not.toContain("-f")
     expect(args).not.toContain("--merge-output-format")
     expect(args[args.length - 1]).toBe("https://tiktok.com/@a/video/1")
+  })
+
+  test("forwards an explicit formatSelector when a preset supplies one", () => {
+    const args = buildArgs("simple", {
+      ...PATHS,
+      url: "https://tiktok.com/@a/video/1",
+      outputDir: "/downloads",
+      formatSelector: "b"
+    })
+
+    expect(valueAfter(args, "-f")).toBe("b")
   })
 })
 

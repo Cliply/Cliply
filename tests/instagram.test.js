@@ -43,7 +43,7 @@ describe("Instagram upstream delegation", () => {
     for (const flag of ["-f", "-S", "-t", "--extractor-args", "--merge-output-format", "--cookies"]) {
       expect(args).not.toContain(flag)
     }
-    expect(args).toContain("--ignore-config")
+    expect(args.filter((flag) => flag === "--ignore-config")).toHaveLength(1)
     expect(args.slice(args.indexOf("--break-match-filters"), args.indexOf("--break-match-filters") + 2))
       .toEqual(["--break-match-filters", "!playlist"])
   })
