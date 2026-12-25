@@ -47,6 +47,10 @@ const IPC_CHANNELS = {
   SYSTEM_OPEN_EXTERNAL: "system:open-external",
   SYSTEM_GET_DIAGNOSTICS: "system:get-diagnostics",
 
+  // window chrome state
+  WINDOW_IS_FULLSCREEN: "window:is-fullscreen",
+  WINDOW_FULLSCREEN_CHANGED: "window:fullscreen-changed",
+
   // telemetry
   ANALYTICS_TRACK: "analytics:track"
 }
@@ -267,6 +271,20 @@ contextBridge.exposeInMainWorld("electronAPI", {
       ipcRenderer.on(IPC_CHANNELS.UPDATE_SECURITY_CRITICAL, handler)
       return () =>
         ipcRenderer.removeListener(IPC_CHANNELS.UPDATE_SECURITY_CRITICAL, handler)
+    }
+  },
+
+  // window chrome state (macOS fullscreen coordination)
+  window: {
+    isFullscreen: () => invoke(IPC_CHANNELS.WINDOW_IS_FULLSCREEN),
+    onFullscreenChange: (callback) => {
+      const handler = (_, isFullscreen) => callback(Boolean(isFullscreen))
+      ipcRenderer.on(IPC_CHANNELS.WINDOW_FULLSCREEN_CHANGED, handler)
+      return () =>
+        ipcRenderer.removeListener(
+          IPC_CHANNELS.WINDOW_FULLSCREEN_CHANGED,
+          handler
+        )
     }
   },
 

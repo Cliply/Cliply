@@ -1,6 +1,4 @@
-import { DownloadsToggle } from "@/components/downloads/DownloadsToggle"
-import { ModeToggle } from "@/components/ui/mode-toggle"
-import { CompactSearch } from "@/components/video/CompactSearch"
+import { MediaHeader } from "@/components/layout/MediaHeader"
 import { usePlaylistDownload } from "@/lib/hooks/usePlaylistDownload"
 import { usePlaylistStore } from "@/lib/stores/playlistStore"
 import { phaseOf } from "@/lib/playlistView"
@@ -60,35 +58,12 @@ export function PlaylistLayout() {
 
   return (
     <div className="min-h-screen xl:h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-100 dark:from-slate-900 dark:via-slate-800 dark:to-slate-900 flex flex-col xl:overflow-hidden">
-      {/* Header */}
-      <div className="flex-shrink-0 p-4 lg:p-6 border-b border-slate-200/50 dark:border-slate-700/50 backdrop-blur-sm">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2 flex-shrink-0">
-            <span
-              className="hidden lg:block text-lg font-light text-slate-700 dark:text-slate-300 tracking-tight cursor-pointer hover:text-slate-900 dark:hover:text-slate-100 transition-colors duration-300"
-              onClick={() => {
-                useYouTubeStore.getState().reset()
-                usePlaylistStore.getState().reset()
-              }}
-              style={{
-                fontFamily:
-                  'Geist Mono, ui-monospace, SFMono-Regular, "SF Mono", Consolas, "Liberation Mono", Menlo, monospace'
-              }}
-            >
-              cliply
-            </span>
-          </div>
-
-          <div className="flex-1 max-w-2xl mx-auto">
-            <CompactSearch />
-          </div>
-
-          <div className="flex flex-shrink-0 items-center gap-2">
-            <DownloadsToggle />
-            <ModeToggle />
-          </div>
-        </div>
-      </div>
+      <MediaHeader
+        onReset={() => {
+          useYouTubeStore.getState().reset()
+          usePlaylistStore.getState().reset()
+        }}
+      />
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col xl:flex-row xl:overflow-hidden">

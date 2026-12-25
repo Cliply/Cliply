@@ -6,7 +6,12 @@
 
 const { app, BrowserWindow, dialog } = require("electron")
 const path = require("path")
+const { IPC_CHANNELS } = require("./utils/constants")
 const isDev = process.env.NODE_ENV === "development"
+
+// traffic light position that vertically centers macOS window controls inside
+// the renderer's 38px hiddenInset titlebar strip (13px + 12px dots + 13px)
+const MACOS_TRAFFIC_LIGHT_POSITION = { x: 14, y: 13 }
 
 // the site the embed player is told it is embedded on. it has to name a real
 // site that is not youtube itself - a youtube.com referer is refused as a
@@ -43,7 +48,7 @@ function giveYouTubeEmbedsAReferer(cliplyApp) {
 // create main window
 function createWindow(cliplyApp) {
   // create browser window
-  cliplyApp.mainWindow = new BrowserWindow({
+  const win = new BrowserWindow({
     width: 1200,
     height: 800,
     minWidth: 800,
@@ -62,10 +67,28 @@ function createWindow(cliplyApp) {
       disableBlinkFeatures: "Auxclick"
     },
     icon: cliplyApp.getAppIcon(),
-    titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default"
+    titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default",
+    ...(process.platform === "darwin"
+      ? { trafficLightPosition: MACOS_TRAFFIC_LIGHT_POSITION }
+      : {})
   })
+  cliplyApp.mainWindow = win
 
   cliplyApp.giveYouTubeEmbedsAReferer()
+
+  // notify the renderer when native fullscreen changes so macOS can collapse
+  // its hiddenInset titlebar clearance when traffic lights hide
+  const notifyFullscreen = (isFullscreen) => {
+    if (!win.isDestroyed() && !win.webContents?.isDestroyed?.()) {
+      win.webContents.send(
+        IPC_CHANNELS.WINDOW_FULLSCREEN_CHANGED,
+        isFullscreen
+      )
+    }
+  }
+
+  win.on("enter-full-screen", () => notifyFullscreen(true))
+  win.on("leave-full-screen", () => notifyFullscreen(false))
 
   // window event handlers
   cliplyApp.mainWindow.on("closed", cliplyApp.onWindowClosed)
@@ -170,6 +193,7 @@ function getAppIcon() {
 
 module.exports = {
   EMBED_REFERER,
+  MACOS_TRAFFIC_LIGHT_POSITION,
   giveYouTubeEmbedsAReferer,
   createWindow,
   loadApplication,

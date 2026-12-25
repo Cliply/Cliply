@@ -237,6 +237,30 @@ describe("what the user is told", () => {
 
     expect(response.error.message).toContain("Setting up a fix in the background")
   })
+
+  test("an outdated installed payload upgrading in the background also informs the user", async () => {
+    const { handlers, engine } = createHandlers({
+      infoError: refused(),
+      potInstaller: {
+        canInstall: () => true,
+        isCurrentInstalled: () => false,
+        ensureInstalled: jest.fn().mockResolvedValue({ installed: true })
+      }
+    })
+    // Simulate an older 1.3.2 payload already present on disk.
+    engine.getPotPaths.mockReturnValue({
+      pluginDir: "/pot/plugin",
+      serverHome: "/pot/server"
+    })
+
+    const response = await handlers.handleGetVideoInfo(null, {
+      url: "https://youtube.com/watch?v=x",
+      platform: "youtube"
+    })
+    await settle()
+
+    expect(response.error.message).toContain("Setting up a fix in the background")
+  })
 })
 
 // the write is fired rather than awaited, so the user is answered at the speed
