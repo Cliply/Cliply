@@ -21,9 +21,9 @@ describe("simple platform presets", () => {
     expect(extraArgs[extraArgs.indexOf("--merge-output-format") + 1]).toBe("mp4")
   })
 
-  test("an unknown platform falls back to plain best", () => {
+  test("an unknown platform delegates format selection to yt-dlp defaults", () => {
     expect(getSimplePlatformOptions("nope")).toEqual({
-      formatSelector: "best",
+      formatSelector: null,
       extraArgs: []
     })
   })

@@ -54,7 +54,9 @@ The engine creates an operation handle with a promise, progress events and cance
 
 The engine module is the public import surface. Its internal modules separate
 argument construction, executable paths, stdout/stderr parsing, error wording,
-playlist records and process lifecycle. Shared failure categories live in
+playlist records and process lifecycle. Every yt-dlp invocation passes
+`--ignore-config` so a user's personal CLI config cannot override format
+selection, paths or progress parsing. Shared failure categories live in
 [`error-taxonomy.js`](../src/main/utils/error-taxonomy.js); do not add a competing
 classifier in a caller.
 
@@ -112,7 +114,7 @@ maps to `UNSUPPORTED_COLLECTION` for Instagram operations only.
 
 Instagram passes no format, sort, container or client overrides. yt-dlp selects
 and merges streams using the managed FFmpeg executable; final filenames retain
-the extension it reports. `--ignore-config` prevents a user's CLI config from
+the extension it reports. Shared `--ignore-config` keeps user CLI configs from
 changing this policy. Cookies and YouTube token recovery are disabled for these
 operations. Authentication failures use `LOGIN_REQUIRED` without a cookie-import
 action, and shared extraction/rate-limit errors use Instagram wording.

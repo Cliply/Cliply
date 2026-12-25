@@ -55,7 +55,10 @@ function buildCommonArgs({
     args.push("--ffmpeg-location", ffmpegPath)
   }
 
-  args.push("--no-warnings", "--no-colors", "--newline")
+  // ignore any user-level yt-dlp config file so personal cli flags (-f, -S,
+  // -o, -P, --quiet, etc.) cannot override format selection or break progress
+  // and output-path parsing
+  args.push("--ignore-config", "--no-warnings", "--no-colors", "--newline")
 
   // no retry overrides: yt-dlp's defaults (10 / 3 / 10) ride out the transient
   // blips the python service's 1/1/2 turned into failures, and the no-output
@@ -409,8 +412,6 @@ function buildAudioModeArgs(params, language) {
 function buildArgs(operation, params = {}) {
   const args = buildCommonArgs(params)
   const instagram = params.platform === "instagram"
-  // Keep this platform on upstream defaults even when a CLI user has a config.
-  if (instagram) args.push("--ignore-config")
 
   // the output shape follows the **operation**, and is never read off params.
   // the two template sets are not interchangeable - the single-video parser
@@ -551,8 +552,8 @@ function buildArgs(operation, params = {}) {
         // A direct request/retry must obey the same single-video boundary as
         // metadata. yt-dlp rejects the first collection entry before saving it.
         args.push("--break-match-filters", "!playlist")
-      } else {
-        args.push("-f", params.formatSelector || "best")
+      } else if (params.formatSelector) {
+        args.push("-f", params.formatSelector)
       }
       args.push("--no-playlist")
       args.push(...buildDownloadArgs({ ...params, playlist }))
