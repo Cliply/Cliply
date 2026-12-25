@@ -27,7 +27,7 @@ let potDir
 const PAYLOAD_ENTRIES = [
   { name: "plugin/bgutil-plugin.zip", data: Buffer.from("not really a zip") },
   { name: "server/src/generate_once.ts", data: Buffer.from("console.log(1)") },
-  { name: "server/package.json", data: Buffer.from('{"version":"1.3.2"}') }
+  { name: "server/package.json", data: Buffer.from('{"version":"2.0.2"}') }
 ]
 
 const sha256 = (buffer) => crypto.createHash("sha256").update(buffer).digest("hex")
@@ -50,7 +50,7 @@ function countFiles(dir) {
  * by looking on disk for both halves - so the presence checks under test are
  * answered by the filesystem rather than by a flag the test sets
  */
-function createInstaller({ archive, download } = {}) {
+function createInstaller({ archive, download, gate } = {}) {
   const engine = {
     getUserDataPath: () => root,
     getPotPaths: () => {
@@ -60,7 +60,8 @@ function createInstaller({ archive, download } = {}) {
       return fs.existsSync(pluginDir) && fs.existsSync(serverHome)
         ? { pluginDir, serverHome }
         : null
-    }
+    },
+    ...(gate ? { gate } : {})
   }
 
   const http = {
@@ -88,9 +89,9 @@ afterEach(() => {
 })
 
 test.each([
-  ["darwin", "arm64", "pot-1.3.2-darwin-arm64.zip"],
-  ["win32", "x64", "pot-1.3.2-win32-x64.zip"],
-  ["linux", "x64", "pot-1.3.2-linux-x64.zip"]
+  ["darwin", "arm64", "pot-2.0.2-darwin-arm64.zip"],
+  ["win32", "x64", "pot-2.0.2-win32-x64.zip"],
+  ["linux", "x64", "pot-2.0.2-linux-x64.zip"]
 ])("selects the %s %s payload", (platform, arch, asset) => {
   expect(payloadAssetFor(platform, arch)).toBe(asset)
 })
@@ -105,9 +106,8 @@ test("installs a payload whose bytes match what we vouched for", async () => {
   expect(fs.existsSync(path.join(potDir, "server"))).toBe(true)
 })
 
-// not in scope to refresh it, but the version has to be readable by whatever
-// eventually does - the plugin and the generator are version-locked, so
-// replacing them means first knowing what is there
+// the plugin and the generator are version-locked, so replacing them means
+// knowing what is currently installed on disk
 test("records what it installed", async () => {
   const { installer } = createInstaller({ archive: makeZip(PAYLOAD_ENTRIES) })
 
@@ -116,7 +116,7 @@ test("records what it installed", async () => {
   const marker = JSON.parse(
     fs.readFileSync(path.join(potDir, VERSION_MARKER), "utf8")
   )
-  expect(marker.version).toBe("1.3.2")
+  expect(marker.version).toBe("2.0.2")
 })
 
 describe("nothing unverified is ever installed", () => {
@@ -297,4 +297,82 @@ test("the live path never exists in a half-written state", async () => {
 
   expect(engine.getPotPaths()).not.toBeNull()
   expect(countFiles(potDir)).toBe(wide.length)
+})
+
+describe("in-place version upgrades", () => {
+  function seedExistingPot(version) {
+    fs.mkdirSync(path.join(potDir, "plugin"), { recursive: true })
+    fs.mkdirSync(path.join(potDir, "server", "src"), { recursive: true })
+    fs.writeFileSync(path.join(potDir, "plugin", "bgutil-plugin.zip"), "old")
+    fs.writeFileSync(path.join(potDir, "server", "src", "generate_once.ts"), "old")
+    if (version !== undefined) {
+      fs.writeFileSync(
+        path.join(potDir, VERSION_MARKER),
+        JSON.stringify({ version, asset: `pot-${version}-darwin-arm64.zip` }),
+        "utf8"
+      )
+    }
+  }
+
+  test("replaces an older installed payload when the version marker lags", async () => {
+    seedExistingPot("1.0.0")
+    const { installer, http } = createInstaller({ archive: makeZip(PAYLOAD_ENTRIES) })
+
+    const result = await installer.ensureInstalled()
+
+    expect(result).toEqual({ installed: true, reason: "installed" })
+    expect(http.download).toHaveBeenCalledTimes(1)
+    const marker = JSON.parse(fs.readFileSync(path.join(potDir, VERSION_MARKER), "utf8"))
+    expect(marker.version).toBe(JSON.parse(PAYLOAD_ENTRIES[2].data.toString("utf8")).version)
+    expect(fs.readFileSync(path.join(potDir, "plugin", "bgutil-plugin.zip"), "utf8")).toBe(
+      "not really a zip"
+    )
+  })
+
+  test("replaces an installed payload whose version marker is missing or corrupt", async () => {
+    seedExistingPot(undefined)
+    const { installer, http } = createInstaller({ archive: makeZip(PAYLOAD_ENTRIES) })
+
+    const result = await installer.ensureInstalled()
+
+    expect(result).toEqual({ installed: true, reason: "installed" })
+    expect(http.download).toHaveBeenCalledTimes(1)
+  })
+
+  test("defers an in-place upgrade when the engine gate is busy and preserves the old payload", async () => {
+    seedExistingPot("1.0.0")
+    const gate = { tryAcquireWrite: jest.fn(() => null) }
+    const { installer } = createInstaller({ archive: makeZip(PAYLOAD_ENTRIES), gate })
+
+    const result = await installer.ensureInstalled()
+
+    expect(result).toEqual({ installed: false, reason: "busy" })
+    expect(gate.tryAcquireWrite).toHaveBeenCalledTimes(1)
+    expect(fs.readFileSync(path.join(potDir, "plugin", "bgutil-plugin.zip"), "utf8")).toBe("old")
+    // staging and download dirs are cleaned up
+    expect(fs.readdirSync(root)).toEqual(["pot"])
+  })
+
+  test("acquires and releases the engine gate during an in-place upgrade", async () => {
+    seedExistingPot("1.0.0")
+    const release = jest.fn()
+    const gate = { tryAcquireWrite: jest.fn(() => release) }
+    const { installer } = createInstaller({ archive: makeZip(PAYLOAD_ENTRIES), gate })
+
+    const result = await installer.ensureInstalled()
+
+    expect(result).toEqual({ installed: true, reason: "installed" })
+    expect(gate.tryAcquireWrite).toHaveBeenCalledTimes(1)
+    expect(release).toHaveBeenCalledTimes(1)
+  })
+
+  test("does not require the engine gate for a first-time install when pot/ does not exist", async () => {
+    const gate = { tryAcquireWrite: jest.fn(() => null) }
+    const { installer } = createInstaller({ archive: makeZip(PAYLOAD_ENTRIES), gate })
+
+    const result = await installer.ensureInstalled()
+
+    expect(result).toEqual({ installed: true, reason: "installed" })
+    expect(gate.tryAcquireWrite).not.toHaveBeenCalled()
+  })
 })
