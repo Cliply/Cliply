@@ -13,7 +13,8 @@
  * failure in this file resolves to a reason rather than throwing.
  */
 
-const fsp = require("fs").promises
+const fs = require("fs")
+const fsp = fs.promises
 const path = require("path")
 
 const { createHttpClient, swapIn, removeQuietly } = require("./ytdlp-updater")
@@ -28,7 +29,7 @@ const { extractZip } = require("../utils/archive")
  * artifact and share one version. that makes the lock unbreakable rather than
  * merely documented.
  */
-const POT_VERSION = "1.3.2"
+const POT_VERSION = "2.0.2"
 
 // alongside ffmpeg and deno, on the release tag that already holds them
 const DEFAULT_BASE_URL =
@@ -52,12 +53,12 @@ const DEFAULT_BASE_URL =
  * that order.
  */
 const POT_CHECKSUMS = {
-  "pot-1.3.2-darwin-arm64.zip":
-    "7357586086aaf6b116af1acbc3051723c8e98104777764efe9a54dd2e233a240",
-  "pot-1.3.2-win32-x64.zip":
-    "57d9db2a1494becf7e434292cbec30fa05577661da31f2ed013bbc92bca932de",
-  "pot-1.3.2-linux-x64.zip":
-    "ae8c1582638693e1bf3951c64d176cdebfcf939dce704a872697952a9269ddcf"
+  "pot-2.0.2-darwin-arm64.zip":
+    "e65f51c8d262afc6a17fb93ace552cae2c2578ebc1b388c9772ef086535d1e58",
+  "pot-2.0.2-win32-x64.zip":
+    "1db0c506401c22ae7b2ceb87b2c3b77624b1239df1c84e1b7a723d96e79522a5",
+  "pot-2.0.2-linux-x64.zip":
+    "acac34457957f15ae06410cee19217c708d468b0ba32ac53f6037fb0bf1d4f28"
 }
 
 // the payload is a node_modules tree; a slow connection needs room for ~70 mb
@@ -137,12 +138,36 @@ class PotInstaller {
   }
 
   /**
+   * whether the current pinned payload version is already installed
+   *
+   * a payload under userData/pot must also carry a matching VERSION_MARKER so
+   * installs running an older pinned version (e.g. 1.3.2 after upgrading to
+   * 2.0.2) refresh in place instead of staying pinned forever. a bundled copy
+   * outside userData is treated as already installed.
+   *
+   * @returns {boolean}
+   */
+  isCurrentInstalled() {
+    const current = this.engine.getPotPaths()
+
+    if (!current) {
+      return false
+    }
+
+    const potDir = this.getPotDir()
+    if (path.resolve(path.dirname(current.pluginDir)) !== path.resolve(potDir)) {
+      return true
+    }
+
+    return readInstalledVersion(potDir) === POT_VERSION
+  }
+
+  /**
    * make sure the payload is installed, fetching it if it is not
    *
-   * safe to call on every refusal: an install that is already there is
+   * safe to call on every refusal: an install that is already at POT_VERSION is
    * answered without touching the network, and one already running is joined
-   * rather than started again. that idempotence is also what a later refresh
-   * pass needs, so it can call this rather than grow its own copy.
+   * rather than started again. an older userData payload is replaced in place.
    *
    * @returns {Promise<Object>} {installed, reason} - never rejects
    */
@@ -151,9 +176,10 @@ class PotInstaller {
       return this.inFlight
     }
 
-    // present already: the engine finds the payload by looking for both halves
-    // of it, so its answer is the one that decides this
-    if (this.engine.getPotPaths()) {
+    // present already and at the current pinned version: the engine finds the
+    // payload by looking for both halves of it, and the version marker ensures
+    // older userData installs upgrade when POT_VERSION changes
+    if (this.isCurrentInstalled()) {
       return Promise.resolve({ installed: true, reason: "already-installed" })
     }
 
@@ -235,7 +261,32 @@ class PotInstaller {
       }
 
       await writeVersionMarker(stagingDir, asset)
-      await swapIn(stagingDir, potDir)
+
+      // replacing an existing payload in place can race a running yt-dlp/deno
+      // process reading from userData/pot, so serialize the swap behind the
+      // engine gate when upgrading. a fresh install has nothing on disk yet
+      // that an active download could be reading.
+      const replacingExisting = fs.existsSync(potDir)
+      let releaseGate = null
+
+      if (
+        replacingExisting &&
+        this.engine.gate &&
+        typeof this.engine.gate.tryAcquireWrite === "function"
+      ) {
+        releaseGate = this.engine.gate.tryAcquireWrite()
+        if (!releaseGate) {
+          return { installed: false, reason: "busy" }
+        }
+      }
+
+      try {
+        await swapIn(stagingDir, potDir)
+      } finally {
+        if (releaseGate) {
+          releaseGate()
+        }
+      }
 
       console.log(`installed the PO token payload (${asset})`)
       return { installed: true, reason: "installed" }
@@ -260,6 +311,16 @@ async function hasBothHalves(root) {
   }
 
   return true
+}
+
+function readInstalledVersion(potDir) {
+  try {
+    const raw = fs.readFileSync(path.join(potDir, VERSION_MARKER), "utf8")
+    const parsed = JSON.parse(raw)
+    return typeof parsed?.version === "string" ? parsed.version : null
+  } catch {
+    return null
+  }
 }
 
 /**

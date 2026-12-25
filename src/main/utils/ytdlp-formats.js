@@ -49,7 +49,7 @@ function getSimplePlatformOptions(platform) {
   const preset = SIMPLE_PLATFORM_PRESETS[String(platform || "").toLowerCase()]
 
   if (!preset) {
-    return { formatSelector: "best", extraArgs: [] }
+    return { formatSelector: null, extraArgs: [] }
   }
 
   return { formatSelector: preset.formatSelector, extraArgs: [...preset.extraArgs] }
