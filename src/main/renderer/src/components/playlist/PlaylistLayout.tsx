@@ -61,9 +61,9 @@ export function PlaylistLayout() {
   return (
     <div className="min-h-screen xl:h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-100 dark:from-slate-900 dark:via-slate-800 dark:to-slate-900 flex flex-col xl:overflow-hidden">
       {/* Header */}
-      <div className="flex-shrink-0 p-4 lg:p-6 border-b border-slate-200/50 dark:border-slate-700/50 backdrop-blur-sm">
+      <div className="flex-shrink-0 px-4 pb-4 pt-[var(--header-top)] lg:px-6 lg:pb-6 lg:pt-[var(--header-top-lg)] border-b border-slate-200/50 dark:border-slate-700/50 backdrop-blur-sm app-drag">
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2 flex-shrink-0">
+          <div className="flex items-center gap-2 flex-shrink-0 app-no-drag">
             <span
               className="hidden lg:block text-lg font-light text-slate-700 dark:text-slate-300 tracking-tight cursor-pointer hover:text-slate-900 dark:hover:text-slate-100 transition-colors duration-300"
               onClick={() => {
@@ -79,11 +79,11 @@ export function PlaylistLayout() {
             </span>
           </div>
 
-          <div className="flex-1 max-w-2xl mx-auto">
+          <div className="flex-1 max-w-2xl mx-auto app-no-drag">
             <CompactSearch />
           </div>
 
-          <div className="flex flex-shrink-0 items-center gap-2">
+          <div className="flex flex-shrink-0 items-center gap-2 app-no-drag">
             <DownloadsToggle />
             <ModeToggle />
           </div>

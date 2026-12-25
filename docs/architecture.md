@@ -91,6 +91,12 @@ When adding a channel or changing a response, inspect main handlers, preload,
 renderer declarations, API wrappers and their tests together. Keep Node/file
 access in main and expose only the required bridge operations.
 
+On macOS, `window.js` creates the window with `titleBarStyle: "hiddenInset"` and
+centered `trafficLightPosition`, and pushes `window:fullscreen-changed` (paired
+with `window:is-fullscreen`) so [`WindowTitlebar`](../src/main/renderer/src/components/window/WindowTitlebar.tsx)
+provides a 38px `-webkit-app-region: drag` strip and safe top clearance outside
+fullscreen while collapsing to zero on Windows, Linux, and macOS fullscreen.
+
 ### Instagram single-video downloads
 
 Instagram uses the existing video-info/combined-download channels and simple

@@ -929,6 +929,10 @@ class IPCHandlers {
       IPC_CHANNELS.SYSTEM_GET_DIAGNOSTICS,
       this.handleGetDiagnostics.bind(this)
     )
+    ipcMain.handle(
+      IPC_CHANNELS.WINDOW_IS_FULLSCREEN,
+      this.handleIsFullscreen.bind(this)
+    )
 
     // telemetry
     ipcMain.handle(
@@ -2211,6 +2215,17 @@ class IPCHandlers {
     })
   }
 
+  // report whether the main window is currently in native fullscreen
+  async handleIsFullscreen(_event) {
+    const isFullscreen = Boolean(
+      this.mainWindow &&
+        !this.mainWindow.isDestroyed() &&
+        typeof this.mainWindow.isFullScreen === "function" &&
+        this.mainWindow.isFullScreen()
+    )
+    return this.createSuccess({ isFullscreen })
+  }
+
   // open user's downloads folder
   async handleOpenDownloadFolder(_event) {
     try {
@@ -2546,7 +2561,8 @@ class IPCHandlers {
       "download:clear-history",
       "download:remove-history",
       "system:show-in-folder",
-      "settings:get-download-count"
+      "settings:get-download-count",
+      IPC_CHANNELS.WINDOW_IS_FULLSCREEN
     ]
 
     invokeChannels.forEach((channel) => {

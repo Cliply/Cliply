@@ -190,6 +190,20 @@ declare global {
         ) => () => void
         onUpdateChecking: (callback: () => void) => () => void
       }
+      window?: {
+        isFullscreen: () => Promise<IPCResponse<{ isFullscreen: boolean }>>
+        onFullscreenChange: (
+          callback: (isFullscreen: boolean) => void
+        ) => () => void
+      }
+      platform?: {
+        isWindows: boolean
+        isMacOS: boolean
+        isLinux: boolean
+        platform: string
+        arch: string
+        versions: Record<string, string | undefined>
+      }
     }
   }
 }

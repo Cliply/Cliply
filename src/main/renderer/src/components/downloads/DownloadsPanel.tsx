@@ -158,6 +158,14 @@ export function DownloadsPanel() {
             "font-space-grotesk"
           )}
         >
+          {/* Keeps the top edge draggable on macOS when the panel is open and
+              keeps the header controls cleanly below the 38px titlebar strip
+              (collapses to 0px on Windows, Linux, and macOS fullscreen). */}
+          <div
+            className="h-[var(--titlebar-height)] flex-shrink-0 app-drag"
+            aria-hidden="true"
+          />
+
           {/* no border under the header and none anywhere else: the spacing
               separates the three parts, which is the whole of the chrome */}
           <header className="flex flex-shrink-0 items-baseline justify-between gap-3 px-5 pt-5">
@@ -174,7 +182,7 @@ export function DownloadsPanel() {
               onClick={() => clearFinished()}
               disabled={!hasFinished}
               className={cn(
-                "font-mono text-[11px] leading-4 text-slate-500 transition-colors duration-200",
+                "app-no-drag font-mono text-[11px] leading-4 text-slate-500 transition-colors duration-200",
                 "hover:text-cyan-700 dark:text-slate-400 dark:hover:text-cyan-300",
                 "disabled:pointer-events-none disabled:opacity-40",
                 "focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/40"
