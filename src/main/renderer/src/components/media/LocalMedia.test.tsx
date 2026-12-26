@@ -226,7 +226,7 @@ test("dock switches to formatter, opens source after selection, exposes all 4 mo
   act(() => useLocale.setState({ locale: "ru" }))
   expect(screen.getByRole("heading", { name: ru["media.title"] })).toBeTruthy()
   fireEvent.click(screen.getByRole("button", { name: ru["media.close"] }))
-  await screen.findByText(ru["media.empty"])
+  await screen.findByText(ru["media.dropCardTitle"])
   expect(mediaApi.releasePreview).toHaveBeenCalledWith(grant.previewId)
 })
 
@@ -409,14 +409,18 @@ test("FileDropPhysics dropzone, DynamicIsland floating status, and 1-click downl
     </MemoryRouter>
   )
 
-  // Dropping a file onto FileDropPhysics on /media opens the inspected source
+  // Dropping a file onto FileDropPhysics on /media plays physics drop + burst, then reveals workspace
   const dropSection = screen.getByLabelText(en["media.open"]).closest("section")!
   const droppedFile = new File(["video"], "clip.mp4", { type: "video/mp4" })
   fireEvent.drop(dropSection, {
     dataTransfer: { files: [droppedFile], types: ["Files"] }
   })
-  await waitFor(() => expect(mediaApi.openDroppedFile).toHaveBeenCalledWith(droppedFile))
-  expect(screen.getAllByText("synthetic.mp4").length).toBeGreaterThan(0)
+  await waitFor(() => expect(mediaApi.openDroppedFile).toHaveBeenCalledWith(droppedFile), {
+    timeout: 2500
+  })
+  await waitFor(() => expect(screen.getAllByText("synthetic.mp4").length).toBeGreaterThan(0), {
+    timeout: 2500
+  })
 
   // Navigate back to Home while an export is running -> DynamicIsland renders in <aside>
   act(() => {

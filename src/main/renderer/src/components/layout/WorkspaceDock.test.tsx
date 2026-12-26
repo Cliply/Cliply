@@ -101,7 +101,7 @@ describe("QuickFeedbackPopover (inline PopoverForm)", () => {
       </MemoryRouter>
     )
 
-    const trigger = screen.getByRole("button", { name: "send feedback" })
+    const trigger = screen.getByRole("button", { name: "feedback" })
     expect(trigger.getAttribute("aria-expanded")).toBe("false")
 
     fireEvent.click(trigger)
@@ -145,7 +145,7 @@ describe("QuickFeedbackPopover (inline PopoverForm)", () => {
       </MemoryRouter>
     )
 
-    fireEvent.click(screen.getByRole("button", { name: "send feedback" }))
+    fireEvent.click(screen.getByRole("button", { name: "feedback" }))
     expect(await screen.findByRole("dialog", { name: "Feedback" })).toBeTruthy()
 
     fireEvent.keyDown(window, { key: "Escape" })

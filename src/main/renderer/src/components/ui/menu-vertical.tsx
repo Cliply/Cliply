@@ -28,6 +28,7 @@ export const MenuVertical = ({
       {menuItems.map((item, index) => (
         <motion.div
           key={`${item.href || item.label}-${index}`}
+          data-popover-form-trigger={item.onClick ? "" : undefined}
           className="group/nav flex items-center gap-2 cursor-pointer text-slate-700 dark:text-slate-300"
           initial="initial"
           whileHover="hover"

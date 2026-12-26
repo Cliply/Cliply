@@ -24,6 +24,7 @@ export function HeroSection() {
   const mediaBusy = useLocalMedia((s) => s.busy)
   const mediaExporting = useLocalExport((s) => exportActive(s.snapshot) || s.pending)
   const [heroDragActive, setHeroDragActive] = useState(false)
+  const [feedbackOpen, setFeedbackOpen] = useState(false)
 
   const handleHeroDragOver = (event: DragEvent<HTMLElement>) => {
     if (isOutboundDragging()) return
@@ -93,6 +94,10 @@ export function HeroSection() {
               href: "/disclaimer"
             },
             {
+              label: t("menu.feedback"),
+              onClick: () => setFeedbackOpen((prev) => !prev)
+            },
+            {
               label: t("menu.update"),
               onClick: handleCheckForUpdates
             },
@@ -114,6 +119,14 @@ export function HeroSection() {
           ]}
           color="#0891b2"
           skew={-2}
+        />
+        <QuickFeedbackPopover
+          open={feedbackOpen}
+          setOpen={setFeedbackOpen}
+          hideTrigger
+          side="bottom"
+          align="start"
+          className="ml-4 mt-1 block"
         />
       </div>
 
@@ -217,12 +230,8 @@ export function HeroSection() {
             transition={{ duration: 0.8, delay: 0.5, ease: "easeOut" }}
           >
             <SearchCard platform={selectedPlatform} />
-            <div className="mt-5 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 px-4 text-center font-mono text-xs leading-relaxed text-slate-500 dark:text-slate-400 [@media(max-height:680px)]:mt-3">
-              <span>{t("community.homePrompt")}</span>
-              <QuickFeedbackPopover />
-              <span aria-hidden="true" className="text-slate-400 dark:text-slate-600">
-                ·
-              </span>
+            <p className="mt-5 px-4 text-center font-mono text-xs leading-relaxed text-slate-500 dark:text-slate-400 [@media(max-height:680px)]:mt-3">
+              {t("community.homePrompt")}{" "}
               <a
                 href={DISCORD_INVITE_URL}
                 onClick={(event) => {
@@ -233,7 +242,7 @@ export function HeroSection() {
               >
                 {t("community.homeLink")}
               </a>
-            </div>
+            </p>
           </motion.div>
         </div>
       </div>

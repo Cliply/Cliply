@@ -27,6 +27,7 @@ export type PopoverFormProps = {
   triggerIcon?: ReactNode
   triggerLabel?: string
   unstyledTrigger?: boolean
+  hideTrigger?: boolean
   closeLabel?: string
   className?: string
   triggerClassName?: string
@@ -72,6 +73,7 @@ export function PopoverForm({
   triggerIcon,
   triggerLabel,
   unstyledTrigger = false,
+  hideTrigger = false,
   closeLabel = "Close",
   className,
   triggerClassName
@@ -106,38 +108,40 @@ export function PopoverForm({
       key={baseId}
       className={cn("relative inline-flex items-center justify-center", className)}
     >
-      <motion.button
-        type="button"
-        layoutId={useSharedLayout ? `${baseId}-wrapper` : undefined}
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        onClick={() => setOpen(!open)}
-        style={unstyledTrigger ? undefined : { borderRadius: 12 }}
-        className={
-          unstyledTrigger
-            ? cn(
-                "inline-flex touch-manipulation items-center gap-1 rounded-sm outline-none transition-colors duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cyan-500",
-                triggerClassName
-              )
-            : cn(
-                "flex h-9 touch-manipulation select-none items-center gap-1.5 border border-slate-200/90 bg-white/95 px-3 font-mono text-xs font-medium text-slate-700 outline-none",
-                "transition-[transform,background-color,border-color,color] duration-150 ease-snappy hover:border-cyan-500/45 hover:bg-slate-50 hover:text-slate-900 active:scale-[0.97] motion-reduce:transition-none",
-                "focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700/80 dark:bg-slate-800/90 dark:text-slate-200 dark:hover:border-cyan-400/45 dark:hover:bg-slate-800 dark:hover:text-white",
-                open &&
-                  "border-cyan-500/50 bg-cyan-500/10 text-cyan-700 dark:border-cyan-400/45 dark:bg-cyan-400/15 dark:text-cyan-300",
-                triggerClassName
-              )
-        }
-      >
-        {triggerIcon && (
-          <span className="flex shrink-0 items-center" aria-hidden="true">
-            {triggerIcon}
-          </span>
-        )}
-        <motion.span layoutId={useSharedLayout ? `${baseId}-title` : undefined}>
-          {triggerLabel ?? title}
-        </motion.span>
-      </motion.button>
+      {!hideTrigger && (
+        <motion.button
+          type="button"
+          layoutId={useSharedLayout ? `${baseId}-wrapper` : undefined}
+          aria-expanded={open}
+          aria-haspopup="dialog"
+          onClick={() => setOpen(!open)}
+          style={unstyledTrigger ? undefined : { borderRadius: 12 }}
+          className={
+            unstyledTrigger
+              ? cn(
+                  "inline-flex touch-manipulation items-center gap-1 rounded-sm outline-none transition-colors duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cyan-500",
+                  triggerClassName
+                )
+              : cn(
+                  "flex h-9 touch-manipulation select-none items-center gap-1.5 border border-slate-200/90 bg-white/95 px-3 font-mono text-xs font-medium text-slate-700 outline-none",
+                  "transition-[transform,background-color,border-color,color] duration-150 ease-snappy hover:border-cyan-500/45 hover:bg-slate-50 hover:text-slate-900 active:scale-[0.97] motion-reduce:transition-none",
+                  "focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700/80 dark:bg-slate-800/90 dark:text-slate-200 dark:hover:border-cyan-400/45 dark:hover:bg-slate-800 dark:hover:text-white",
+                  open &&
+                    "border-cyan-500/50 bg-cyan-500/10 text-cyan-700 dark:border-cyan-400/45 dark:bg-cyan-400/15 dark:text-cyan-300",
+                  triggerClassName
+                )
+          }
+        >
+          {triggerIcon && (
+            <span className="flex shrink-0 items-center" aria-hidden="true">
+              {triggerIcon}
+            </span>
+          )}
+          <motion.span layoutId={useSharedLayout ? `${baseId}-title` : undefined}>
+            {triggerLabel ?? title}
+          </motion.span>
+        </motion.button>
+      )}
 
       <AnimatePresence>
         {open && (
@@ -282,7 +286,11 @@ const useClickOutside = (
 ) => {
   useEffect(() => {
     const listener = (event: MouseEvent | TouchEvent) => {
-      if (!ref.current || ref.current.contains(event.target as Node)) {
+      const target = event.target as Element | null
+      if (!ref.current || (target && ref.current.contains(target))) {
+        return
+      }
+      if (target?.closest?.("[data-popover-form-trigger]")) {
         return
       }
       handleOnClickOutside(event)

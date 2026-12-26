@@ -59,7 +59,11 @@ export {
   type DockNavItemProps,
   type DockNavProps
 } from "./dock-nav"
-export { FileDropPhysics, type FileDropPhysicsProps } from "./file-drop-physics"
+export {
+  FileDropPhysics,
+  type FileDropPhysicsHandle,
+  type FileDropPhysicsProps
+} from "./file-drop-physics"
 export {
   PopoverForm,
   PopoverFormButton,

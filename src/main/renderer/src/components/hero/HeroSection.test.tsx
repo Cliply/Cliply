@@ -35,11 +35,16 @@ vi.mock("@/components/ui/menu-vertical", () => ({
   MenuVertical: ({
     menuItems
   }: {
-    menuItems: { label: string; href?: string }[]
+    menuItems: { label: string; href?: string; onClick?: () => void }[]
   }) => (
     <div>
       {menuItems.map((item) => (
-        <span key={item.label} data-testid="menu-item" data-href={item.href}>
+        <span
+          key={item.label}
+          data-testid="menu-item"
+          data-href={item.href}
+          onClick={item.onClick}
+        >
           {item.label}
         </span>
       ))}
@@ -60,17 +65,14 @@ beforeEach(() => {
 
 afterEach(cleanup)
 
-test("the home invite opens Discord and offers inline PopoverForm feedback", async () => {
+test("the home invite opens Discord through the browser bridge", async () => {
   const { HeroSection } = await import("./HeroSection")
   render(<HeroSection />)
 
-  fireEvent.click(screen.getByRole("link", { name: "discord" }))
+  fireEvent.click(screen.getByRole("link", { name: "come chat on discord" }))
   expect(systemApi.openExternal).toHaveBeenLastCalledWith(
     "https://discord.gg/kjhtgYFFbh"
   )
-
-  fireEvent.click(screen.getByRole("button", { name: "send feedback" }))
-  expect(await screen.findByRole("dialog", { name: "Feedback" })).toBeTruthy()
 })
 
 describe("the line in the top chrome", () => {
@@ -113,13 +115,16 @@ describe("the donate line", () => {
 // navigation is one column now. github and disclaimer used to sit in a row
 // along the bottom edge, which put four links in two opposite corners
 describe("the menu", () => {
-  test("carries all four, in order", async () => {
+  test("carries all five, in order, and feedback opens PopoverForm", async () => {
     const { HeroSection } = await import("./HeroSection")
     render(<HeroSection />)
 
     expect(
       screen.getAllByTestId("menu-item").map((node) => node.textContent)
-    ).toEqual(["about", "update", "donate", "github"])
+    ).toEqual(["about", "feedback", "update", "donate", "github"])
+
+    fireEvent.click(screen.getByText("feedback"))
+    expect(await screen.findByRole("dialog", { name: "Feedback" })).toBeTruthy()
   })
 
   // two doors to the same room made the menu longer for nothing, once the line

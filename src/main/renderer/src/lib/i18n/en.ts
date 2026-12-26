@@ -20,6 +20,10 @@ export const en = {
   "media.formatAction": "Format",
   "media.empty": "Drop a video or audio file",
   "media.emptyBody": "Convert formats, shrink for Discord or email, extract MP3/WAV/FLAC, trim a clip, or create a crisp GIF — 100% locally.",
+  "media.dropCardTitle": "Format media",
+  "media.dropLabel": "Drop file here",
+  "media.dropSub": "Drop a video or audio file here, or click to browse.",
+  "media.dropActive": "Let go to drop",
   "media.change": "Change file",
   "media.close": "Close file",
   "media.dropOverlay": "Drop to open in formatter",
@@ -173,6 +177,7 @@ export const en = {
   "hero.updateCheckFailedBody": "Failed to check for updates",
 
   "menu.about": "about",
+  "menu.feedback": "feedback",
   "menu.update": "update",
   "menu.donate": "donate",
   "menu.github": "github",
@@ -560,9 +565,8 @@ export const en = {
   // what a bar with no position tells assistive tech
   "progress.working": "Working",
 
-  "community.homePrompt": "got an idea?",
-  "community.sendFeedback": "send feedback",
-  "community.homeLink": "discord",
+  "community.homePrompt": "got an idea for cliply?",
+  "community.homeLink": "come chat on discord",
   "feedback.title": "help shape cliply",
   "feedback.subtitle": "get help, share ideas, see what's next.",
   "feedback.cta": "join discord",

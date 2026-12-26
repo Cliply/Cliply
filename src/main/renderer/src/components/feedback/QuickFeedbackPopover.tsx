@@ -61,17 +61,28 @@ function buildQuickFeedbackIssue(
 }
 
 export function QuickFeedbackPopover({
+  open: controlledOpen,
+  setOpen: controlledSetOpen,
+  hideTrigger = false,
   triggerLabel,
   side = "top",
-  align = "center"
+  align = "center",
+  className
 }: {
+  open?: boolean
+  setOpen?: (open: boolean) => void
+  hideTrigger?: boolean
   triggerLabel?: string
   side?: "top" | "bottom"
   align?: "start" | "center" | "end"
+  className?: string
 }) {
   const t = useT()
   const location = useLocation()
-  const [open, setOpen] = useState(false)
+  const [internalOpen, setInternalOpen] = useState(false)
+  const open = controlledOpen ?? internalOpen
+  const setOpen = controlledSetOpen ?? setInternalOpen
+
   const [kind, setKind] = useState<FeedbackKind>("idea")
   const [note, setNote] = useState("")
   const [formState, setFormState] = useState<FormState>("idle")
@@ -144,16 +155,18 @@ export function QuickFeedbackPopover({
 
   return (
     <PopoverForm
-      uid="cliply-inline-feedback"
+      uid="cliply-quick-feedback"
       side={side}
       align={align}
       width="348px"
       height="220px"
       title={t("dock.feedback")}
-      triggerLabel={triggerLabel ?? t("community.sendFeedback")}
+      triggerLabel={triggerLabel ?? t("menu.feedback")}
+      hideTrigger={hideTrigger}
       unstyledTrigger
       triggerClassName="font-mono text-xs text-cyan-600 underline decoration-cyan-600/30 underline-offset-4 hover:text-cyan-700 dark:text-cyan-400 dark:hover:text-cyan-300"
       closeLabel={t("dock.feedbackClose")}
+      className={className}
       open={open}
       setOpen={setOpen}
       showCloseButton={formState !== "success"}
@@ -188,7 +201,7 @@ export function QuickFeedbackPopover({
               }}
               placeholder={t("dock.feedbackPlaceholder")}
               required
-              className="h-full w-full resize-none bg-transparent px-3.5 pb-2 pt-1 font-sans text-xs leading-relaxed text-slate-800 outline-none placeholder:text-slate-400 dark:text-slate-100 dark:placeholder:text-slate-500"
+              className="h-full w-full resize-none bg-transparent px-3.5 pb-2 pt-1 font-space-grotesk text-xs leading-relaxed text-slate-800 outline-none placeholder:text-slate-400 dark:text-slate-100 dark:placeholder:text-slate-500"
             />
           </div>
 
@@ -211,9 +224,9 @@ export function QuickFeedbackPopover({
                 aria-pressed={kind === "idea"}
                 onClick={() => setKind("idea")}
                 className={cn(
-                  "inline-flex h-6 touch-manipulation items-center gap-1 rounded-md px-2 font-mono text-[11px] outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-cyan-500",
+                  "inline-flex h-6 touch-manipulation items-center gap-1 rounded-md px-2 font-space-grotesk text-[11px] outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-cyan-500",
                   kind === "idea"
-                    ? "bg-cyan-500/15 font-medium text-cyan-700 dark:bg-cyan-400/18 dark:text-cyan-300"
+                    ? "bg-cyan-500/15 font-medium text-cyan-700 dark:bg-cyan-400/20 dark:text-cyan-300"
                     : "text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                 )}
               >
@@ -226,9 +239,9 @@ export function QuickFeedbackPopover({
                 aria-pressed={kind === "bug"}
                 onClick={() => setKind("bug")}
                 className={cn(
-                  "inline-flex h-6 touch-manipulation items-center gap-1 rounded-md px-2 font-mono text-[11px] outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-cyan-500",
+                  "inline-flex h-6 touch-manipulation items-center gap-1 rounded-md px-2 font-space-grotesk text-[11px] outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-cyan-500",
                   kind === "bug"
-                    ? "bg-cyan-500/15 font-medium text-cyan-700 dark:bg-cyan-400/18 dark:text-cyan-300"
+                    ? "bg-cyan-500/15 font-medium text-cyan-700 dark:bg-cyan-400/20 dark:text-cyan-300"
                     : "text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                 )}
               >

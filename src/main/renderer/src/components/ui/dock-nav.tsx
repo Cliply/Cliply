@@ -249,7 +249,7 @@ export function DockNavItem({
           "relative flex size-8 shrink-0 items-center justify-center rounded-[10px] transition-[background-color,color,transform] duration-150 ease-snappy",
           active
             ? "bg-cyan-600 text-white dark:bg-cyan-500 dark:text-slate-950"
-            : "bg-slate-200/75 text-slate-700 group-hover/dock-item:bg-cyan-500/14 group-hover/dock-item:text-cyan-700 dark:bg-slate-800/90 dark:text-slate-200 dark:group-hover/dock-item:bg-cyan-400/16 dark:group-hover/dock-item:text-cyan-300"
+            : "bg-slate-200/75 text-slate-700 group-hover/dock-item:bg-cyan-500/15 group-hover/dock-item:text-cyan-700 dark:bg-slate-800/90 dark:text-slate-200 dark:group-hover/dock-item:bg-cyan-400/15 dark:group-hover/dock-item:text-cyan-300"
         )}
       >
         {icon}
@@ -262,7 +262,7 @@ export function DockNavItem({
       </span>
 
       {showLabel && (
-        <span className="pr-0.5 font-mono text-[13px] font-medium tracking-tight">
+        <span className="pr-0.5 font-space-grotesk text-[13.5px] font-medium tracking-tight">
           {label}
         </span>
       )}
@@ -271,13 +271,6 @@ export function DockNavItem({
         <span className="pointer-events-none absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-cyan-600 px-1 font-mono text-[10px] font-medium leading-none tabular-nums text-white">
           {badge}
         </span>
-      )}
-
-      {active && (
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute bottom-1 left-1/2 h-1 w-4 -translate-x-1/2 rounded-full bg-cyan-600 dark:bg-cyan-400"
-        />
       )}
     </>
   )

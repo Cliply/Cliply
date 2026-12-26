@@ -4,7 +4,10 @@ import { NativeMediaPlayer } from "@/components/media/NativeMediaPlayer"
 import { TrimScrubber } from "@/components/media/TrimScrubber"
 import { UnifiedFormatCard } from "@/components/media/UnifiedFormatCard"
 import { Button } from "@/components/ui/button"
-import { FileDropPhysics } from "@/components/ui/file-drop-physics"
+import {
+  FileDropPhysics,
+  type FileDropPhysicsHandle
+} from "@/components/ui/file-drop-physics"
 import { LocaleToggle } from "@/components/ui/locale-toggle"
 import { ModeToggle } from "@/components/ui/mode-toggle"
 import { useT } from "@/lib/i18n"
@@ -25,6 +28,7 @@ import {
 } from "@/lib/stores/localExportStore"
 import { formatStoredError, localMediaActions, useLocalMedia } from "@/lib/stores/localMediaStore"
 import { ArrowLeft, FolderOpen, Loader2, Upload, X } from "lucide-react"
+import { useReducedMotion } from "framer-motion"
 import { useEffect, useRef, useState, type DragEvent } from "react"
 import { Link } from "react-router-dom"
 
@@ -62,7 +66,17 @@ export default function MediaPage() {
 
   const playerRef = useRef<HTMLMediaElement>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
+  const dropPhysicsRef = useRef<FileDropPhysicsHandle>(null)
+  const revealTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const reduceMotion = Boolean(useReducedMotion())
   const [dragActive, setDragActive] = useState(false)
+  const [dropTransitioning, setDropTransitioning] = useState(false)
+
+  useEffect(() => {
+    return () => {
+      if (revealTimerRef.current) clearTimeout(revealTimerRef.current)
+    }
+  }, [])
 
   useEffect(() => {
     headingRef.current?.focus()
@@ -118,7 +132,7 @@ export default function MediaPage() {
     if (!event.dataTransfer?.types?.includes("Files")) return
     event.preventDefault()
     event.dataTransfer.dropEffect = busy || exporting ? "none" : "copy"
-    if (!busy && !exporting) setDragActive(true)
+    if (!busy && !exporting && source && !dropTransitioning) setDragActive(true)
   }
 
   const onDragLeave = (event: DragEvent<HTMLElement>) => {
@@ -131,6 +145,10 @@ export default function MediaPage() {
     event.preventDefault()
     setDragActive(false)
     if (busy || exporting) return
+    if (!source || dropTransitioning) {
+      dropPhysicsRef.current?.dropFiles(event.dataTransfer?.files ?? null)
+      return
+    }
     const file = event.dataTransfer?.files?.[0]
     if (file) void localMediaActions.openDroppedFile(file)
   }
@@ -236,7 +254,7 @@ export default function MediaPage() {
         </div>
       )}
 
-      {source ? (
+      {source && !dropTransitioning ? (
         <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col xl:flex-row xl:overflow-hidden">
           {/* Left 2/3 Column: Metadata Strip + Native Preview + Scrubber Trim */}
           <div className="flex w-full flex-col gap-3 p-4 pb-20 xl:w-2/3 xl:overflow-y-auto lg:p-5 lg:pb-20">
@@ -294,27 +312,43 @@ export default function MediaPage() {
             </div>
           </div>
         </div>
-      ) : busy ? (
+      ) : busy && !dropTransitioning ? (
         <MediaWorkspaceSkeleton />
       ) : (
-        <div className="flex flex-1 items-center justify-center p-6 pb-24">
-          <div className="w-full max-w-lg space-y-4">
+        <div className="relative flex flex-1 items-center justify-center p-6 pb-24">
+          {/* Subtle atmospheric noise matching Home & Disclaimer screens */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 opacity-10 dark:opacity-20"
+          >
+            <div className="h-full w-full bg-[url('data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjAwIiBoZWlnaHQ9IjIwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KICA8ZGVmcz4KICAgIDxwYXR0ZXJuIGlkPSJub2lzZSIgd2lkdGg9IjQiIGhlaWdodD0iNCIgcGF0dGVyblVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+CiAgICAgIDxyZWN0IHdpZHRoPSIxIiBoZWlnaHQ9IjEiIGZpbGw9IiNmZmZmZmYiIG9wYWNpdHk9IjAuMSIvPgogICAgPC9wYXR0ZXJuPgogIDwvZGVmcz4KICA8cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSJ1cmwoI25vaXNlKSIvPgo8L3N2Zz4K')] opacity-50" />
+          </div>
+
+          <div className="relative z-10 w-full max-w-md space-y-5">
             {hasExportStatus && <ExportStatus />}
             <FileDropPhysics
+              ref={dropPhysicsRef}
               className="mx-auto"
-              title={t("media.empty")}
-              hint={t("media.emptyBody")}
+              title={t("media.dropCardTitle")}
+              dropLabel={t("media.dropLabel")}
+              hint={t("media.dropSub")}
               buttonLabel={t("media.open")}
               busyLabel={t("media.opening")}
-              dropActiveLabel={t("media.dropOverlay")}
-              busy={busy}
+              dropActiveLabel={t("media.dropActive")}
+              busy={busy && !dropTransitioning}
               disabled={exporting}
               shouldIgnoreDrag={isOutboundDragging}
               onPick={() => void localMediaActions.open()}
               onUpload={async (file, progress) => {
-                progress(35)
+                if (revealTimerRef.current) {
+                  clearTimeout(revealTimerRef.current)
+                  revealTimerRef.current = null
+                }
+                setDropTransitioning(true)
+                progress(30)
                 const ok = await localMediaActions.openDroppedFile(file)
                 if (!ok) {
+                  setDropTransitioning(false)
                   const latest = useLocalMedia.getState()
                   throw new Error(
                     formatStoredError(latest.error, latest.errorCode, latest.errorFallback) ||
@@ -322,6 +356,13 @@ export default function MediaPage() {
                   )
                 }
                 progress(100)
+                revealTimerRef.current = setTimeout(
+                  () => {
+                    setDropTransitioning(false)
+                    revealTimerRef.current = null
+                  },
+                  reduceMotion ? 40 : 560
+                )
               }}
             />
           </div>
