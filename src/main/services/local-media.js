@@ -1,4 +1,3 @@
-const { CompatibilityPlayer } = require("./local-media/compatibility-player")
 const fs = require("node:fs/promises")
 const path = require("node:path")
 const { randomUUID } = require("node:crypto")
@@ -7,17 +6,17 @@ const { startProbe } = require("./local-media/probe")
 const { MediaPreview } = require("./local-media/preview")
 const { MediaError } = require("./local-media/errors")
 const { LocalExport } = require("./local-media/export")
-const { audioProfile, trackRemovalProfile, remuxProfiles } = require("./local-media/export-plan")
-const { trimProfile, validateTrimRequest, planLosslessCut } = require("./local-media/trim-plan")
-const { retainedRanges, combineTiming } = require("./local-media/segments")
-const { detectContainer } = require("./local-media/container")
+const { isLocalAbsolutePath } = require("./local-media/export-output")
+const { primaryVideoStream, primaryAudioStream } = require("./local-media/media-rules")
+const { HardwareAccelerator } = require("./local-media/hw-accel")
 
 async function identify(sourcePath) {
   try {
-    if (typeof sourcePath !== "string" || !path.isAbsolute(sourcePath) ||
-        /^(?:\\\\|\/\/)/.test(sourcePath) || sourcePath.includes("\0")) throw new Error()
+    if (!isLocalAbsolutePath(sourcePath)) {
+      throw new Error()
+    }
     const realPath = await fs.realpath(sourcePath)
-    if (/^(?:\\\\|\/\/)/.test(realPath)) throw new Error()
+    if (!isLocalAbsolutePath(realPath)) throw new Error()
     const stat = await fs.stat(realPath, { bigint: true })
     if (!stat.isFile()) throw new Error()
     return {
@@ -34,65 +33,151 @@ async function identify(sourcePath) {
 async function assertUnchanged(source) {
   try {
     const now = await identify(source.selectedPath)
-    if (now.realPath !== source.identity.realPath || now.stamp !== source.identity.stamp) throw new Error()
+    if (now.realPath !== source.identity.realPath || now.stamp !== source.identity.stamp) {
+      throw new Error()
+    }
   } catch {
     throw new MediaError("SOURCE_CHANGED")
   }
 }
 
-function capabilities() {
-  const deferred = { status: "unavailable", reason: "NOT_IMPLEMENTED", message: "This operation is not available yet." }
+function buildCapabilities(dto) {
+  const hasDuration = Number.isFinite(dto.duration) && dto.duration > 0
+  const video = primaryVideoStream(dto)
+  const audio = primaryAudioStream(dto)
+  const available = { status: "available", reason: null, message: null }
+  const noDuration = {
+    status: "unavailable",
+    reason: "FORMAT_DURATION_UNKNOWN",
+    message: "This file has an unknown duration."
+  }
+  const noVideo = {
+    status: "unavailable",
+    reason: "VIDEO_REQUIRED",
+    message: "This operation requires a video track."
+  }
+  const noAudio = {
+    status: "unavailable",
+    reason: "AUDIO_UNSUPPORTED",
+    message: "This file has no audio track."
+  }
+  const videoCap = !video ? noVideo : !hasDuration ? noDuration : available
+  const audioCap = !audio
+    ? noAudio
+    : hasDuration || (Number.isFinite(audio.duration) && audio.duration > 0)
+      ? available
+      : noDuration
+
   return {
-    probe: { status: "available", reason: null, message: null },
-    nativePreview: { status: "unchecked", reason: "PREVIEW_NOT_TESTED", message: "Native preview has not been tested for this source." },
-    trim: { ...deferred }, extractAudio: { ...deferred }, removeTracks: { ...deferred }, remux: { ...deferred }
+    probe: { ...available },
+    nativePreview: {
+      status: "unchecked",
+      reason: "PREVIEW_NOT_TESTED",
+      message: "Native preview has not been tested for this source."
+    },
+    convert: { ...videoCap },
+    compress: { ...videoCap },
+    audio: { ...audioCap },
+    extractAudio: { ...audioCap },
+    gif: { ...videoCap }
   }
 }
 
 class LocalMediaService {
-  constructor({ selectFile, resolveProbe = resolveFfprobe, runProbe = startProbe, exportOptions = {} } = {}) {
+  constructor({
+    selectFile,
+    resolveDownloadFile = null,
+    resolveProbe = resolveFfprobe,
+    runProbe = startProbe,
+    hardware = new HardwareAccelerator(),
+    exportOptions = {}
+  } = {}) {
     this.selectFile = selectFile
+    this.resolveDownloadFile = resolveDownloadFile
     this.resolveProbe = resolveProbe
     this.runProbe = runProbe
-    this.trimPlan = null
+    this.hardware = hardware
     this.source = null
     this.sourceError = null
     this.pending = null
     this.frozen = false
-    this.exports = new LocalExport({ ...exportOptions, getSource: () => this.source,
-      getTrimPlan: id => this.getTrimPlan(id), validateTrimPlan: plan => this.getTrimPlan(plan.trimPlanId),
-      validateSource: assertUnchanged, isInspecting: () => Boolean(this.pending), resolveProbe })
-    this.compatibility = new CompatibilityPlayer({ getSource: () => this.source, validate: assertUnchanged,
-      resolveFfmpeg: exportOptions.resolveFfmpeg, isFrozen: () => this.frozen })
+    this.exports = new LocalExport({
+      hardware,
+      ...exportOptions,
+      getSource: () => this.source,
+      validateSource: assertUnchanged,
+      isInspecting: () => Boolean(this.pending),
+      resolveProbe
+    })
     this.preview = new MediaPreview({
-      onRevoke: () => { void this.compatibility.drain().catch(() => {}) },
-      getSource: () => this.source, validate: assertUnchanged,
-      invalidate: () => { this.source = null; this.sourceError = new MediaError("SOURCE_CHANGED") }
+      getSource: () => this.source,
+      validate: assertUnchanged,
+      invalidate: () => {
+        this.source = null
+        this.sourceError = new MediaError("SOURCE_CHANGED")
+      }
     })
   }
 
-  // Only main supplies selectFile. There is no renderer path/argv input.
   open() {
+    return this._openWithSelector(() => this.selectFile())
+  }
+
+  // Only reachable via preload's webUtils.getPathForFile(file) on a genuine
+  // Chromium drag-and-drop File object, or verified completed download lookup.
+  async openDropped(droppedPath) {
+    if (!droppedPath || typeof droppedPath !== "string") {
+      throw new MediaError("SOURCE_INVALID")
+    }
+    // Guard against an outbound OS file drag of the just-exported output being
+    // accidentally released over the Cliply window while a source is open.
+    if (this.source && this.exports.completed?.path) {
+      const resolved = await fs.realpath(droppedPath).catch(() => null)
+      if (resolved && resolved === this.exports.completed.path) {
+        return { cancelled: true, source: this.source.dto }
+      }
+    }
+    return this._openWithSelector(async () => droppedPath)
+  }
+
+  openDownload(downloadId) {
+    if (!this.resolveDownloadFile) {
+      return Promise.reject(new MediaError("DOWNLOAD_FILE_MISSING"))
+    }
+    if (typeof downloadId !== "string" || !downloadId.trim() || downloadId.length > 200) {
+      return Promise.reject(new MediaError("REQUEST_INVALID"))
+    }
+    return this._openWithSelector(() => this.resolveDownloadFile(downloadId))
+  }
+
+  _openWithSelector(choosePath) {
     if (this.frozen) return Promise.reject(new MediaError("CLOSED"))
     if (this.exports.busy) return Promise.reject(new MediaError("EXPORT_BUSY"))
     if (this.pending) return Promise.reject(new MediaError("BUSY"))
+    this.sourceError = null
     this.exports.invalidatePlan()
     const job = { cancelled: false, process: null, done: null }
     this.pending = job
-    job.done = this.openSelected(job).finally(() => {
+    job.done = this._probeSelected(job, choosePath).finally(() => {
       if (job.process && !job.process.ended) {
         // A failed kill must not free the one-probe slot.
-        job.process.closed.then(() => { if (this.pending === job) this.pending = null })
-      } else if (this.pending === job) this.pending = null
+        job.process.closed.then(() => {
+          if (this.pending === job) this.pending = null
+        })
+      } else if (this.pending === job) {
+        this.pending = null
+      }
     })
     return job.done
   }
 
-  async openSelected(job) {
-    const checkCancelled = () => { if (job.cancelled || this.frozen) throw new MediaError("CANCELLED") }
+  async _probeSelected(job, choosePath) {
+    const checkCancelled = () => {
+      if (job.cancelled || this.frozen) throw new MediaError("CANCELLED")
+    }
     const executable = await this.resolveProbe()
     checkCancelled()
-    const selectedPath = await this.selectFile()
+    const selectedPath = await choosePath()
     checkCancelled()
     if (!selectedPath) return { cancelled: true, source: null }
     const identity = await identify(selectedPath)
@@ -103,97 +188,39 @@ class LocalMediaService {
     job.process = this.runProbe(executable, identity.realPath)
     const metadata = await job.process.result
     checkCancelled()
-    metadata.contentContainer = await detectContainer(metadata, identity.realPath)
-    checkCancelled()
     await assertUnchanged(source)
     checkCancelled()
-    source.dto = {
-      schemaVersion: 1, sourceId: randomUUID(), filename: path.basename(selectedPath).slice(0, 512),
-      bytes: identity.bytes, ...metadata, capabilities: capabilities()
+    const dto = {
+      schemaVersion: 1,
+      sourceId: randomUUID(),
+      filename: path.basename(selectedPath).slice(0, 512),
+      bytes: identity.bytes,
+      ...metadata,
+      capabilities: null
     }
-    source.dto.extractionProfiles = source.dto.streams.flatMap(stream => {
-      const profile = audioProfile(source.dto, stream)
-      return profile && (stream.duration ?? source.dto.duration) > 0 ? [{ streamIndex: stream.index, extension: profile.extension }] : []
-    })
-    source.dto.capabilities.extractAudio = source.dto.extractionProfiles.length
-      ? { status: "available", reason: null, message: null }
-      : { status: "unavailable", reason: "AUDIO_UNSUPPORTED", message: "Select a verified AAC-LC, MP3 or 16-bit PCM audio track with a known duration." }
-    source.dto.trackRemovalProfile = trackRemovalProfile(source.dto)
-    source.dto.capabilities.removeTracks = source.dto.trackRemovalProfile && source.dto.streams.some(stream =>
-      ["video", "audio"].includes(stream.type) && source.dto.trackRemovalProfile.supportedStreamIndexes.includes(stream.index))
-      ? { status: "available", reason: null, message: null }
-      : { status: "unavailable", reason: "TRACK_CONTAINER", message: "Track removal needs a verified MP4, MOV or MKV source and playable retained tracks." }
-    source.dto.remuxProfiles = remuxProfiles(source.dto)
-    source.dto.capabilities.remux = source.dto.remuxProfiles.length
-      ? { status: "available", reason: null, message: null }
-      : { status: "unavailable", reason: "REMUX_SOURCE", message: "Container changes need a verified MP4, MOV or Matroska source with compatible tracks." }
-    try {
-      const profile = trimProfile(source.dto)
-      source.dto.trimProfile = { extension: profile.extension, hasVideo: profile.hasVideo }
-      source.dto.capabilities.trim = { status: "available", reason: null, message: null }
-    } catch (error) {
-      source.dto.trimProfile = null
-      source.dto.capabilities.trim = { status: "unavailable", reason: error.code || "TRIM_PROFILE", message: error.message }
-    }
-    this.trimPlan = null
+    dto.capabilities = buildCapabilities(dto)
+    source.dto = dto
     this.preview.revoke()
     this.source = source
     this.sourceError = null
     return { cancelled: false, source: source.dto }
   }
 
-  getTrimPlan(id) {
-    const plan = this.trimPlan
-    if (!plan || plan.trimPlanId !== id || plan.sourceId !== this.source?.dto.sourceId || Date.now() >= plan.expiresAt) throw new MediaError("PLAN_EXPIRED")
-    return plan
-  }
-
-  inspectTrim(request) {
-    if (this.frozen) return Promise.reject(new MediaError("CLOSED"))
-    if (this.pending || this.exports.busy) return Promise.reject(new MediaError("BUSY"))
-    const source = this.source
-    const multi = request && Object.hasOwn(request, "ranges")
-    const ranges = multi ? retainedRanges(source?.dto, request) : [request]
-    const requests = multi ? ranges.map(range => ({ ...range, sourceId: request.sourceId, mode: request.mode, previewId: "0".repeat(64) })) : ranges
-    validateTrimRequest(source?.dto, requests[0])
-    this.trimPlan = null
-    this.exports.invalidatePlan()
-    const job = { kind: "trim", cancelled: false, process: null, done: null }
-    this.pending = job
-    job.done = (async () => {
-      const check = () => {
-        if (job.cancelled || this.frozen) throw new MediaError("CANCELLED")
-        if (source !== this.source) throw new MediaError("SOURCE_CHANGED")
-      }
-      await assertUnchanged(source); check()
-      const cuts = requests.map(cutRequest => planLosslessCut(source.dto, cutRequest))
-      await assertUnchanged(source); check()
-      const timing = multi ? combineTiming(request, cuts) : cuts[0]
-      this.trimPlan = { ...timing, trimPlanId: randomUUID(), expiresAt: Date.now() + 5 * 60 * 1000 }
-      return this.trimPlan
-    })().finally(() => {
-      if (job.process && !job.process.ended) job.process.closed.then(() => { if (this.pending === job) this.pending = null })
-      else if (this.pending === job) this.pending = null
-    })
-    return job.done
-  }
-
-  async cancelTrim() {
-    const job = this.pending
-    if (job?.kind !== "trim") return { cancelled: false }
-    job.cancelled = true; job.process?.cancel()
-    await job.done.catch(() => {})
-    if (job.process && !job.process.ended) throw new MediaError("PROBE_STUCK")
-    return { cancelled: true }
-  }
-
   async getState() {
     const source = this.source
-    if (!source && this.sourceError) throw this.sourceError
+    if (!source && this.sourceError) {
+      const error = this.sourceError
+      this.sourceError = null
+      throw error
+    }
     if (!source) return { source: null, busy: Boolean(this.pending) }
-    try { await assertUnchanged(source) }
-    catch (error) {
-      if (this.source === source) { this.source = null; this.preview.revoke() }
+    try {
+      await assertUnchanged(source)
+    } catch (error) {
+      if (this.source === source) {
+        this.source = null
+        this.preview.revoke()
+      }
       throw error
     }
     // A close/replacement during the stat must never resurrect an old DTO.
@@ -203,11 +230,9 @@ class LocalMediaService {
 
   async close() {
     await this.exports.drain()
-    await this.compatibility.drain()
     this.preview.revoke()
     this.source = null
     this.sourceError = null
-    this.trimPlan = null
     const job = this.pending
     if (job) {
       job.cancelled = true
@@ -231,4 +256,4 @@ class LocalMediaService {
   }
 }
 
-module.exports = { LocalMediaService, identify, assertUnchanged }
+module.exports = { LocalMediaService, identify, assertUnchanged, buildCapabilities }

@@ -1,5 +1,6 @@
 const { spawn } = require("node:child_process")
 const { MediaError } = require("./errors")
+const { PROBED_FORMAT_WHITELIST } = require("./media-rules")
 
 const MAX_OUTPUT = 1024 * 1024
 const MAX_STDERR = 64 * 1024
@@ -11,7 +12,7 @@ const MAX_CHAPTERS = 512
 function probeArgs(sourcePath) {
   return [
     "-hide_banner", "-v", "error", "-max_alloc", "67108864",
-    "-protocol_whitelist", "file", "-format_whitelist", "mov,matroska,webm,wav,mp3,aac",
+    "-protocol_whitelist", "file", "-format_whitelist", PROBED_FORMAT_WHITELIST,
     "-enable_drefs", "0", "-use_absolute_path", "0",
     "-probesize", "5000000", "-analyzeduration", "5000000", "-max_streams", String(MAX_STREAMS),
     "-of", "json", "-show_format", "-show_streams", "-show_chapters", "-i", sourcePath
@@ -140,8 +141,9 @@ function normalizeProbe(raw) {
       sampleRate: finite(stream.sample_rate, 0), channels: finite(stream.channels, 0), channelLayout: text(stream.channel_layout, 256),
       bFrames: Number.isSafeInteger(stream.has_b_frames) && stream.has_b_frames >= 0 && stream.has_b_frames <= 16 ? stream.has_b_frames : null,
       averageFrameRate: rational(stream.avg_frame_rate),
+      realFrameRate: rational(stream.r_frame_rate),
+      bitRate: finite(stream.bit_rate, 0),
       language: text(stream.tags?.language, 80), title: text(stream.tags?.title ?? stream.tags?.name), disposition,
-      titleCopySafe: (stream.tags?.title ?? stream.tags?.name) == null || text(stream.tags?.title ?? stream.tags?.name) === (stream.tags?.title ?? stream.tags?.name),
       tags: tags(stream.tags, ["handler_name"]),
       colorTransfer: text(stream.color_transfer, 40), colorPrimaries: text(stream.color_primaries, 40),
       hasHdrMetadata: sideData.some(item => /Mastering display|Content light|HDR Dynamic|DOVI/.test(item?.side_data_type || "")),
@@ -151,17 +153,14 @@ function normalizeProbe(raw) {
   const chapters = (raw.chapters || []).map(chapter => ({
     start: finite(chapter?.start_time, 0), end: finite(chapter?.end_time, 0), title: text(Object.entries(chapter?.tags || {}).find(([key]) => key.toLowerCase() === "title")?.[1])
   }))
-  const chaptersCopySafe = chapters.every((chapter, index) => chapter.start !== null && chapter.end !== null &&
-    chapter.end > chapter.start && chapter.end <= (finite(raw.format.duration, 0) ?? 0) + 0.25 &&
-    (index === 0 || chapter.start >= chapters[index - 1].end) &&
-    Object.entries(raw.chapters[index]?.tags || {}).every(([key, value]) => key.toLowerCase() === "title" && value === chapter.title))
   return {
     duration: finite(raw.format.duration, 0), startTime: finite(raw.format.start_time),
+    bitRate: finite(raw.format.bit_rate, 0),
     // FFprobe can name a family; never pretend its first label proves MP4/MOV.
     formatNames: (text(raw.format.format_name, 256) || "").split(",").filter(Boolean),
     majorBrand: text(raw.format.tags?.major_brand, 16)?.trim() || null,
     tags: tags(raw.format.tags, ["title", "artist", "comment"]),
-    streams, chapterCount: chapters.length, chapters, chaptersCopySafe
+    streams, chapterCount: chapters.length, chapters
   }
 }
 

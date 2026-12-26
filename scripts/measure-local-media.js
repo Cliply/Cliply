@@ -3,7 +3,7 @@
 // by the packaged UI harness; do not call these measurements UI latency.
 const fs = require("node:fs"), path = require("node:path"), assert = require("node:assert/strict")
 const { spawn, spawnSync, execFile } = require("node:child_process")
-const { createHash, randomBytes } = require("node:crypto")
+const { createHash } = require("node:crypto")
 const { LocalMediaService } = require("../src/main/services/local-media")
 const { startProbe } = require("../src/main/services/local-media/probe")
 const { startExportProcess } = require("../src/main/services/local-media/export-process")
@@ -51,30 +51,20 @@ async function measure({ directory, ffmpeg, ffprobe, diskVolume }) {
   const timer = setInterval(sample, 50)
   try {
     const began = performance.now(), { source } = await service.open(), openMs = performance.now() - began
-    const previewId = randomBytes(32).toString("hex")
-    service.preview.grant = { previewId, url: `cliply-media://source/${previewId}`, sourceId: source.sourceId, expiresAt: Date.now() + 600000 }
-    service.preview.confirmPlayback({ previewId, played: true })
     for (const [start, end] of [[4.2, 14], [62.2, 90], [182.2, 200.5], [4.2, 294]]) {
-      stage = `plan-${start}-${end}`; let at = performance.now()
-      const timing = await service.inspectTrim({ sourceId: source.sourceId, previewId, start, end, mode: "before" }), planMs = performance.now() - at
       destination = path.join(directory, `clip-${start}-${end}.mp4`)
-      const { plan } = await service.exports.prepare({ operation: "trim", sourceId: source.sourceId, trimPlanId: timing.trimPlanId })
-      stage = `export-${start}-${end}`; peakTemporaryBytes = 0; at = performance.now()
-      service.exports.start(plan.planId); await service.exports.active.done
+      stage = `export-${start}-${end}`; peakTemporaryBytes = 0
+      const at = performance.now()
+      await service.exports.exportNow({ operation: "convert", sourceId: source.sourceId, preset: "mp4", trim: { start, end } })
+      await service.exports.active.done
       assert.equal(service.exports.job.state, "completed", JSON.stringify(service.exports.job)); sampleDisk()
       const milliseconds = performance.now() - at, outputBytes = fs.statSync(destination).size
-      operations.push({ start, end, timing, planMs, milliseconds, outputBytes, peakTemporaryBytes, bytesPerSecond: outputBytes / milliseconds * 1000 })
+      operations.push({ start, end, milliseconds, outputBytes, peakTemporaryBytes, bytesPerSecond: outputBytes / milliseconds * 1000 })
       assert.equal(service.source.dto.sourceId, source.sourceId)
     }
     const errors = [], denied = path.join(directory, "denied"); fs.mkdirSync(denied); fs.chmodSync(denied, 0o500)
-    // Approximate FFprobe seeks can overrun the bounded scan window for these
-    // long-GOP offsets. Keep the production refusal; do not relax it to benchmark.
-    for (const start of [60.3, 180.2]) {
-      await assert.rejects(service.inspectTrim({ sourceId: source.sourceId, previewId, start, end: start + 20, mode: "before" }), { code: "TRIM_TIMING" })
-      errors.push({ case: "bounded-long-GOP-scan", start, code: "TRIM_TIMING" })
-    }
     try {
-      destination = path.join(denied, "audio.aac")
+      destination = path.join(denied, "audio.m4a")
       let refusal, plan
       try { ({ plan } = await service.exports.prepare({ operation: "extractAudio", sourceId: source.sourceId, streamIndex: 1 })) }
       catch (error) { refusal = error.code }
@@ -87,8 +77,8 @@ async function measure({ directory, ffmpeg, ffprobe, diskVolume }) {
     if (diskVolume) {
       assert(fs.statSync(diskVolume).isDirectory())
       destination = path.join(diskVolume, "full.mp4"); stage = "disk-full"
-      const { plan } = await service.exports.prepare({ operation: "removeTracks", sourceId: source.sourceId, streamIndexes: [0], removeChapters: false })
-      service.exports.start(plan.planId); await service.exports.active.done
+      await service.exports.exportNow({ operation: "convert", sourceId: source.sourceId, preset: "mp4" })
+      await service.exports.active.done
       assert.equal(service.exports.job.state, "failed"); assert.equal(service.exports.job.error, "OUTPUT_SPACE")
       assert(!fs.existsSync(destination)); assert.equal(ownedPartialBytes(diskVolume), 0)
       errors.push({ case: "bounded-disk-image-full", code: service.exports.job.error, partialCleaned: true })

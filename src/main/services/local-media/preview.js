@@ -61,16 +61,22 @@ function byteRange(value, size) {
 function mediaMime(dto) {
   const video = dto.streams.some((s) => s.type === "video" && !s.disposition.attached_pic)
   if (dto.formatNames.includes("mov")) return video ? "video/mp4" : "audio/mp4"
+  if (dto.formatNames.includes("webm")) return video ? "video/webm" : "audio/webm"
   if (dto.formatNames.includes("wav")) return "audio/wav"
   if (dto.formatNames.includes("mp3")) return "audio/mpeg"
   if (dto.formatNames.includes("aac")) return "audio/aac"
+  if (dto.formatNames.includes("flac")) return "audio/flac"
+  if (dto.formatNames.includes("ogg")) return video ? "video/ogg" : "audio/ogg"
+  if (dto.formatNames.includes("gif")) return "image/gif"
   if (dto.formatNames.includes("matroska")) return video ? "video/x-matroska" : "audio/x-matroska"
+  if (dto.formatNames.includes("avi")) return "video/x-msvideo"
+  if (dto.formatNames.includes("mpegts") || dto.formatNames.includes("mpeg")) return "video/mp2t"
   return null
 }
 
 class MediaPreview {
-  constructor({ getSource, validate, invalidate, onRevoke, now = Date.now, ttlMs = PREVIEW_TTL_MS }) {
-    Object.assign(this, { getSource, validate, invalidate, onRevoke, now, ttlMs })
+  constructor({ getSource, validate, invalidate, now = Date.now, ttlMs = PREVIEW_TTL_MS }) {
+    Object.assign(this, { getSource, validate, invalidate, now, ttlMs })
     this.grant = null
     this.revision = 0
     this.streams = new Set()
@@ -135,23 +141,10 @@ class MediaPreview {
     return { ...this.grant }
   }
 
-  confirmPlayback(request) {
-    if (!request || Object.keys(request).sort().join(",") !== "played,previewId" || typeof request.played !== "boolean" || typeof request.previewId !== "string") throw new MediaError("REQUEST_INVALID")
-    if (this.grant?.previewId !== request.previewId || !this.valid(this.grant.url)) throw new MediaError("PREVIEW_UNAVAILABLE")
-    this.playedPreviewId = request.played ? request.previewId : null
-    return { confirmed: request.played }
-  }
-
-  hasPlayback(previewId) {
-    return Boolean(this.grant?.previewId === previewId && this.playedPreviewId === previewId && this.valid(this.grant.url))
-  }
-
   revoke(previewId) {
     if (previewId && this.grant?.previewId !== previewId) return
     this.revision += 1
-    this.onRevoke?.()
     this.grant = null
-    this.playedPreviewId = null
     clearTimeout(this.timer)
     for (const stream of this.streams) stream.destroy()
     this.streams.clear()

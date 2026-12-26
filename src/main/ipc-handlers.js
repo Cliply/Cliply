@@ -34,6 +34,7 @@ const { resolveDownloadId } = require("./utils/download-id")
 
 const { LocalMediaService } = require("./services/local-media")
 const { resolveFfprobe } = require("./services/local-media/paths")
+const { MediaError } = require("./services/local-media/errors")
 const { registerLocalMedia } = require("./ipc/local-media")
 
 const { DownloadRunner } = require("./services/download-runner")
@@ -187,9 +188,10 @@ class IPCHandlers {
       exportOptions: {
         storagePath: app.getPath?.("userData") ? path.join(app.getPath("userData"), "local-media") : undefined,
         resolveFfmpeg: () => this.engine.getFfmpegPath(),
-        selectDestination: async ({ defaultName, extension }) => {
+        selectDestination: async ({ defaultName, defaultDirectory, extension }) => {
+          const suggested = await this.suggestLocalExportPath(defaultDirectory, defaultName)
           const result = await dialog.showSaveDialog(this.mainWindow, {
-            title: "Save local media", defaultPath: defaultName,
+            title: "Save formatted media", defaultPath: suggested,
             filters: [{ name: extension.toUpperCase(), extensions: [extension] }],
             properties: ["createDirectory", "showOverwriteConfirmation"]
           })
@@ -205,10 +207,14 @@ class IPCHandlers {
         isPackaged: app.isPackaged,
         developmentPath: process.env.NODE_ENV === "development" ? process.env.CLIPLY_DEV_FFPROBE : undefined
       }),
+      resolveDownloadFile: (downloadId) => this.resolveCompletedDownloadPath(downloadId),
       selectFile: async () => {
         const result = await dialog.showOpenDialog(this.mainWindow, {
-          title: "Inspect local media", properties: ["openFile"],
-          filters: [{ name: "Media", extensions: ["mp4", "mov", "mkv", "webm", "wav", "mp3", "aac", "m4a"] }]
+          title: "Open local video or audio", properties: ["openFile"],
+          filters: [{
+            name: "Media",
+            extensions: ["mp4", "mov", "mkv", "webm", "avi", "ts", "mts", "m2ts", "mpg", "mpeg", "gif", "wav", "mp3", "aac", "m4a", "flac", "ogg", "opus"]
+          }]
         })
         return result.canceled ? null : result.filePaths[0]
       }
@@ -900,7 +906,10 @@ class IPCHandlers {
   // register all ipc handlers
   registerHandlers() {
     this.removeLocalMediaHandlers = registerLocalMedia({
-      ipcMain, service: this.localMedia, getWindow: () => this.mainWindow,
+      ipcMain,
+      service: this.localMedia,
+      getWindow: () => this.mainWindow,
+      getDragIcon: () => this.getLocalExportDragIcon(),
       isDevelopment: process.env.NODE_ENV === "development"
     })
     // video operations
@@ -2326,6 +2335,61 @@ class IPCHandlers {
       console.error("Show in folder failed:", error.message)
       return this.createError("Failed to show that file")
     }
+  }
+
+  async suggestLocalExportPath(defaultDirectory, defaultName) {
+    if (!defaultDirectory) return defaultName
+    const parsed = path.parse(defaultName)
+    for (let attempt = 1; attempt <= 50; attempt += 1) {
+      const candidateName = attempt === 1 ? defaultName : `${parsed.name}-${attempt}${parsed.ext}`
+      const fullPath = path.join(defaultDirectory, candidateName)
+      try {
+        await fs.promises.lstat(fullPath)
+      } catch (error) {
+        if (error && error.code === "ENOENT") return fullPath
+        return defaultName
+      }
+    }
+    return path.join(defaultDirectory, defaultName)
+  }
+
+  async resolveCompletedDownloadPath(downloadId) {
+    await this.history?.ready
+    const row = this.history?.list?.().find((entry) => entry && entry.download_id === downloadId)
+    if (!row || row.status !== "completed" || row.kind === "playlist" || typeof row.file_path !== "string") {
+      throw new MediaError("DOWNLOAD_FILE_MISSING")
+    }
+    const target = path.resolve(row.file_path)
+    const root = path.resolve(await this.settings.ensureDownloadPath())
+    const inside = path.relative(root, target)
+    if (!inside || inside.startsWith("..") || path.isAbsolute(inside) || (await pathEscapes(root, inside))) {
+      throw new MediaError("DOWNLOAD_FILE_MISSING")
+    }
+    try {
+      await fs.promises.access(target)
+    } catch {
+      throw new MediaError("DOWNLOAD_FILE_MISSING")
+    }
+    return target
+  }
+
+  getLocalExportDragIcon() {
+    if (this._dragIcon) return this._dragIcon
+    try {
+      const { nativeImage } = require("electron")
+      const { getAppIcon } = require("./window")
+      const iconPath = getAppIcon?.()
+      if (iconPath) {
+        const img = nativeImage.createFromPath(iconPath)
+        if (!img.isEmpty()) {
+          this._dragIcon = img.resize({ width: 48, height: 48 })
+          return this._dragIcon
+        }
+      }
+    } catch {
+      /* fallback handled by registerLocalMedia */
+    }
+    return null
   }
 
   /**

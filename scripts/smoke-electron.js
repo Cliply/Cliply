@@ -22,19 +22,9 @@ if (!process.versions.electron) {
     if (process.env.CLIPLY_SMOKE_EXPORT === "1") {
       require("./smoke-local-export").fixtures(userData, process.env.CLIPLY_SMOKE_FFMPEG)
     }
-    if (process.env.CLIPLY_SMOKE_TRACKS === "1") {
-      require("./smoke-local-tracks").fixtures(userData, process.env.CLIPLY_SMOKE_FFMPEG)
-    }
-    if (process.env.CLIPLY_SMOKE_REMUX === "1") {
-      require("./smoke-local-remux").fixtures(userData, process.env.CLIPLY_SMOKE_FFMPEG)
-    }
-    if (process.env.CLIPLY_SMOKE_TRIM === "1") {
-      require("./smoke-local-trim").fixtures(userData, process.env.CLIPLY_SMOKE_FFMPEG)
-    }
     if (process.env.CLIPLY_SMOKE_INTEGRATION === "1") {
       require("./smoke-local-integration").fixtures(userData, process.env.CLIPLY_SMOKE_FFMPEG)
     }
-    if (process.env.CLIPLY_SMOKE_COMPAT === "1") require("./smoke-losslesscut-preview").fixtures(userData, process.env.CLIPLY_SMOKE_FFMPEG)
     const args = [__filename, userData]
     // Source-tree Electron has no installed AppArmor profile on CI. Packaged
     // Linux checks exercise the real launchers without this test-only flag.
@@ -221,19 +211,9 @@ if (!process.versions.electron) {
     if (process.env.CLIPLY_SMOKE_EXPORT === "1") {
       await require("./smoke-local-export").runUI({ window: cliplyApp.mainWindow, service: localMedia, userData })
     }
-    if (process.env.CLIPLY_SMOKE_TRACKS === "1") {
-      await require("./smoke-local-tracks").runUI({ window: cliplyApp.mainWindow, service: localMedia, userData })
-    }
-    if (process.env.CLIPLY_SMOKE_REMUX === "1") {
-      await require("./smoke-local-remux").runUI({ window: cliplyApp.mainWindow, service: localMedia, userData })
-    }
-    if (process.env.CLIPLY_SMOKE_TRIM === "1") {
-      await require("./smoke-local-trim").runUI({ window: cliplyApp.mainWindow, service: localMedia, userData })
-    }
     if (process.env.CLIPLY_SMOKE_INTEGRATION === "1") {
       await require("./smoke-local-integration").runUI({ window: cliplyApp.mainWindow, service: localMedia, userData, app })
     }
-    if (process.env.CLIPLY_SMOKE_COMPAT === "1") await require("./smoke-losslesscut-preview").runUI({ window: cliplyApp.mainWindow, service: localMedia, userData })
     await localMedia.shutdown()
     assert.equal(state.count, 123, "preload IPC round trip")
     assert.equal(state.instagramTitle, "Instagram smoke", "Instagram metadata bridge")

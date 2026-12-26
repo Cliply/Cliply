@@ -3,7 +3,7 @@
  * exposes secure ipc communication to the frontend
  */
 
-const { contextBridge, ipcRenderer } = require("electron")
+const { contextBridge, ipcRenderer, webUtils } = require("electron")
 
 // ipc channels for communication
 const IPC_CHANNELS = {
@@ -69,25 +69,36 @@ const invoke = async (channel, data) => {
 
 // expose ipc api to renderer process
 contextBridge.exposeInMainWorld("electronAPI", {
-  // Local media: opaque IDs and a selected stream; no paths or FFmpeg arguments.
+  // Local media: opaque IDs, verified download IDs, and webUtils.getPathForFile-verified
+  // Chromium drop File objects (preload is the drop path-verification boundary); never FFmpeg arguments.
   media: {
-    compatStart: (request) => invoke("media:compat-start", request),
-    compatRead: (sessionId) => invoke("media:compat-read", sessionId),
-    compatStop: (sessionId) => invoke("media:compat-stop", sessionId),
-    compatClock: (sourceId) => invoke("media:compat-clock", sourceId),
-    inspectTrim: (request) => invoke("media:inspect-trim", request),
-    cancelTrim: () => invoke("media:cancel-trim"),
-    confirmPlayback: (request) => invoke("media:preview-playback", request),
     open: () => invoke("media:open"),
+    openDroppedFile: (file) => {
+      let resolved = null
+      try {
+        if (file && typeof file === "object" && typeof webUtils?.getPathForFile === "function") {
+          resolved = webUtils.getPathForFile(file) || null
+        }
+      } catch {
+        resolved = null
+      }
+      return invoke("media:open-dropped", resolved)
+    },
+    openDownload: (downloadId) =>
+      invoke("media:open-download", typeof downloadId === "string" ? downloadId : null),
     getState: () => invoke("media:get-state"),
     preview: (sourceId) => invoke("media:preview", sourceId),
     releasePreview: (previewId) => invoke("media:release-preview", previewId),
     close: () => invoke("media:close"),
     prepareExport: (request) => invoke("media:prepare-export", request),
     startExport: (planId) => invoke("media:start-export", planId),
+    exportNow: (request) => invoke("media:export", request),
     cancelExport: (jobId) => invoke("media:cancel-export", jobId),
     exportState: () => invoke("media:export-state"),
     revealOutput: (jobId) => invoke("media:reveal-output", jobId),
+    dragOutput: (jobId) => {
+      if (typeof jobId === "string") ipcRenderer.send("media:drag-output", jobId)
+    },
     onExportUpdated: (callback) => {
       const handler = (_event, snapshot) => callback(snapshot)
       ipcRenderer.on("media:export-updated", handler)

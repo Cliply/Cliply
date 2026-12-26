@@ -4,7 +4,15 @@ const { randomBytes } = require("node:crypto")
 const { MediaError } = require("./errors")
 
 const key = stat => `${stat.dev}:${stat.ino}`
-const local = value => typeof value === "string" && path.isAbsolute(value) && !/^(?:\\\\|\/\/)/.test(value) && !value.includes("\0")
+function isLocalAbsolutePath(value, platform = process.platform) {
+  if (typeof value !== "string" || value.includes("\0")) return false
+  if (platform === "win32") {
+    if (/^\\\\\?\\UNC(?:[\\/]|$)/i.test(value) || value.startsWith("\\??\\")) return false
+    return /^(?:\\\\\?\\)?[A-Za-z]:[\\/]/.test(value)
+  }
+  return value.startsWith("/") && !value.startsWith("//")
+}
+const local = value => isLocalAbsolutePath(value)
 async function absent(file) {
   try { await fs.lstat(file) } catch (error) { if (error.code === "ENOENT") return; throw error }
   throw new MediaError("OUTPUT_EXISTS")
@@ -47,7 +55,7 @@ class ExportOutput {
     const record = JSON.parse(await fs.readFile(this.ledger, "utf8"))
     if (record.version !== 1 || !/^[a-f0-9]{64}$/.test(record.token) || !local(record.parent) ||
         record.directory !== path.join(record.parent, `.cliply-export-${record.token}`) ||
-        record.partial !== path.join(record.directory, "audio.partial")) throw new MediaError("EXPORT_CLEANUP")
+        ![path.join(record.directory, "output.partial"), path.join(record.directory, "audio.partial")].includes(record.partial)) throw new MediaError("EXPORT_CLEANUP")
     await this.clean(record)
     return true
   }
@@ -55,7 +63,7 @@ class ExportOutput {
     await checkDestination(target)
     const token = randomBytes(32).toString("hex")
     const directory = path.join(target.parent, `.cliply-export-${token}`)
-    const record = { version: 1, token, ...target, directory, partial: path.join(directory, "audio.partial"), directoryKey: null, fileKey: null }
+    const record = { version: 1, token, ...target, directory, partial: path.join(directory, "output.partial"), directoryKey: null, fileKey: null }
     await this.write(record) // intent first; no helper can write before ownership is durable
     let handle
     try {
@@ -71,20 +79,6 @@ class ExportOutput {
       await this.clean(record).catch(() => {})
       throw error
     }
-  }
-  async artifact(record, name) {
-    if (!/^(?:part-\d{1,2}|concat)\.partial$/.test(name) || Object.keys(record.artifacts || {}).length >= 33) throw new MediaError("OUTPUT_PATH")
-    await this.verify(record)
-    record.artifacts ||= {}
-    if (Object.hasOwn(record.artifacts, name)) throw new MediaError("OUTPUT_PATH")
-    record.artifacts[name] = null
-    await this.write(record)
-    const handle = await fs.open(path.join(record.directory, name), "wx", 0o600)
-    try {
-      record.artifacts[name] = key(await handle.stat({ bigint: true }))
-      await this.write(record)
-      return handle
-    } catch (error) { await handle.close(); throw error }
   }
   async verify(record) {
     if (await fs.realpath(record.parent) !== record.parent || key(await fs.stat(record.parent, { bigint: true })) !== record.parentKey) throw new MediaError("EXPORT_CLEANUP")
@@ -113,15 +107,15 @@ class ExportOutput {
       return
     }
     await this.verify(record)
-    const artifacts = record.artifacts || {}
-    if (typeof artifacts !== "object" || Array.isArray(artifacts) || Object.keys(artifacts).length > 33 ||
-        Object.keys(artifacts).some(name => !/^(?:part-\d{1,2}|concat)\.partial$/.test(name))) throw new MediaError("EXPORT_CLEANUP")
-    if ((await fs.readdir(record.directory)).some(name => ![".owner", "audio.partial", ...Object.keys(artifacts)].includes(name))) throw new MediaError("EXPORT_CLEANUP")
-    for (const [name, identity] of Object.entries(artifacts)) {
+    const PASS_LOG = /^pass-\d+\.log(?:\.(?:mbtree|cutree))?(?:\.temp)?$/
+    const partialName = path.basename(record.partial)
+    const entries = await fs.readdir(record.directory)
+    if (entries.some(name => ![".owner", partialName].includes(name) && !PASS_LOG.test(name))) throw new MediaError("EXPORT_CLEANUP")
+    for (const name of entries.filter(item => PASS_LOG.test(item))) {
       const file = path.join(record.directory, name)
       try {
         const stat = await fs.lstat(file, { bigint: true })
-        if (!stat.isFile() || stat.isSymbolicLink() || key(stat) !== identity) throw new MediaError("EXPORT_CLEANUP")
+        if (!stat.isFile() || stat.isSymbolicLink()) throw new MediaError("EXPORT_CLEANUP")
         await fs.unlink(file)
       } catch (error) { if (error.code !== "ENOENT") throw error }
     }
@@ -138,11 +132,11 @@ class ExportOutput {
     await this.verify(record)
     await checkDestination(record)
     const stat = await fs.lstat(record.partial, { bigint: true })
-    if (!stat.isFile() || key(stat) !== record.fileKey) throw new MediaError("OUTPUT_INVALID")
+    if (!stat.isFile() || stat.isSymbolicLink() || key(stat) !== record.fileKey) throw new MediaError("OUTPUT_INVALID")
     // Hard-link creation is atomic and fails if any destination already exists.
     // Never fall back to rename/copy-overwrite on unsupported filesystems.
     await fs.link(record.partial, record.final)
   }
 }
 
-module.exports = { ExportOutput, destination, checkDestination, key }
+module.exports = { ExportOutput, destination, checkDestination, key, isLocalAbsolutePath }

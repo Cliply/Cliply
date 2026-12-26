@@ -46,19 +46,15 @@ it speaks english and russian based on your system language, updates itself, and
 
 got an idea or found something broken? [open an issue](https://github.com/Cliply/Cliply/issues).
 
-### local files — under validation
+### local media formatter
 
-this branch also has a local-file workspace: preview a file, mark sections on a visual timeline, keep or remove them and save
-one joined result. You can also extract audio, remove tracks or change a compatible container.
-the compact workspace uses resizable preview/timeline panels and a separate
-section/export inspector, adapted from [OpenCut Classic](third-party/opencut-classic/README.md).
-exports copy existing media without re-encoding. keyframe cuts can start early and
-normal cuts can have a brief picture gap. see the [cutting and playback credits](third-party/losslesscut/README.md).
-native playback has an FFmpeg-assisted compatibility mode; unsupported layouts show a reason instead of converting
-or silently dropping tracks. the original stays open and exports use a new file.
+this branch adds a fast, local-only video and audio formatter alongside the downloader:
+drop any local media file (or open one from disk), trim a clip directly on the preview scrubber, convert into universal formats (`MP4 H.264`, `HEVC hvc1`, `AV1`, `WebM VP9`, `Apple ProRes 422 MOV`, `MKV`), compress to fit target file sizes (`10 MB` Discord, `25 MB` email/Slack, `50 MB`), extract or convert audio (`MP3`, `M4A`, `WAV`, `FLAC`, `Opus`), or generate crisp 256-color palette GIFs.
+
+when the source streams already match the target container, cliply performs an instant stream copy without re-encoding; when transcoding is needed, it probes and uses native GPU hardware encoders (`VideoToolbox`, `NVENC`, `QSV`, `AMF`, `VAAPI`) with automatic CPU fallback. originals stay untouched and exports publish atomically to new files with native drag-out support.
 
 builds from this branch bundle the verified ffprobe executable for the target platform.
-the editor is pending an app release. see the [verified profiles and limits](docs/architecture.md#local-media-validation-status)
+see the [local media architecture](docs/architecture.md#local-media-formatter)
 and [ffprobe build and source records](third-party/ffprobe/README.md).
 
 ### get it

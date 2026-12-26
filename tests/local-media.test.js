@@ -26,11 +26,22 @@ test("opening registers a path-free opaque source, distinct capabilities and act
   expect(result.source.streams[0].index).toBe(4)
   expect(result.source.capabilities.probe.status).toBe("available")
   expect(result.source.capabilities.nativePreview.status).toBe("unchecked")
-  expect(result.source.capabilities.extractAudio.status).toBe("unavailable")
+  expect(result.source.capabilities.audio.status).toBe("available")
+  expect(result.source.capabilities.convert.status).toBe("unavailable")
   expect(JSON.stringify(result)).not.toContain(root)
   expect(await fs.readFile(sourcePath, "utf8")).toBe("synthetic media")
   await media.close()
   expect((await media.getState()).source).toBeNull()
+})
+
+test("openDropped and openDownload reuse the same verified probe slot", async () => {
+  const media = service({ resolveDownloadFile: jest.fn(async (id) => (id === "dl-1" ? sourcePath : null)) })
+  const dropped = await media.openDropped(sourcePath)
+  expect(dropped.source.filename).toBe("original.mp4")
+  await media.close()
+  const handedOff = await media.openDownload("dl-1")
+  expect(handedOff.source.filename).toBe("original.mp4")
+  await expect(media.openDropped("")).rejects.toMatchObject({ code: "SOURCE_INVALID" })
 })
 
 test("a cancelled dialog preserves the previously open source and spawns nothing", async () => {
@@ -64,6 +75,20 @@ test("source replacement after probing invalidates the registration even at equa
   await fs.rename(replacement, sourcePath)
   await expect(media.getState()).rejects.toMatchObject({ code: "SOURCE_CHANGED" })
   expect((await media.getState()).source).toBeNull()
+})
+
+test("preview invalidation reports SOURCE_CHANGED once and then settles cleanly; dropping completed output is ignored", async () => {
+  const media = service()
+  const opened = await media.open()
+  const exportedPath = path.join(root, "exported.mp4")
+  await fs.writeFile(exportedPath, "exported")
+  media.exports.completed = { jobId: "j1", path: await fs.realpath(exportedPath), fileKey: "1:2" }
+  const ignoredDrop = await media.openDropped(exportedPath)
+  expect(ignoredDrop).toEqual({ cancelled: true, source: opened.source })
+
+  media.preview.invalidate()
+  await expect(media.getState()).rejects.toMatchObject({ code: "SOURCE_CHANGED" })
+  expect(await media.getState()).toEqual({ source: null, busy: false })
 })
 
 test("a symlink retargeted while probing cannot register the substituted file", async () => {

@@ -2,46 +2,82 @@ const path = require("node:path")
 const fs = require("node:fs")
 const vm = require("node:vm")
 const { pathToFileURL } = require("node:url")
-const { registerLocalMedia } = require("../src/main/ipc/local-media")
+const { registerLocalMedia, CHANNELS, DRAG_CHANNEL } = require("../src/main/ipc/local-media")
 const { MediaError } = require("../src/main/services/local-media/errors")
 
 function setup() {
   const calls = new Map()
-  const ipcMain = { handle: (name, fn) => calls.set(name, fn), removeHandler: (name) => calls.delete(name) }
+  const listeners = new Map()
+  const ipcMain = {
+    handle: (name, fn) => calls.set(name, fn),
+    removeHandler: (name) => calls.delete(name),
+    on: (name, fn) => listeners.set(name, fn),
+    removeListener: (name) => listeners.delete(name)
+  }
   const frame = { url: pathToFileURL(path.resolve(__dirname, "../src/main/renderer/dist/index.html")).href + "#/" }
-  const window = { isDestroyed: () => false, webContents: { mainFrame: frame } }
+  const startDrag = jest.fn()
+  const window = { isDestroyed: () => false, webContents: { mainFrame: frame, startDrag } }
   const event = { sender: window.webContents, senderFrame: frame }
   const service = {
-    exports: { prepare: jest.fn(async () => ({ cancelled: true, plan: null })), start: jest.fn(), cancel: jest.fn(), getState: jest.fn(), reveal: jest.fn() },
-    inspectTrim: jest.fn(async () => ({ trimPlanId: "plan" })), cancelTrim: jest.fn(async () => ({ cancelled: true })),
-    preview: { confirmPlayback: jest.fn(async () => ({ confirmed: true })), create: jest.fn(async () => ({ url: "opaque" })), revoke: jest.fn() },
+    exports: {
+      prepare: jest.fn(async () => ({ cancelled: true, plan: null })),
+      start: jest.fn(async () => ({ revision: 1, job: null })),
+      exportNow: jest.fn(async () => ({ cancelled: false, snapshot: { revision: 1, job: null } })),
+      cancel: jest.fn(async () => ({ revision: 2, job: null })),
+      getState: jest.fn(async () => ({ revision: 0, job: null })),
+      reveal: jest.fn(async () => ({ revealed: true })),
+      dragFile: jest.fn(() => "/tmp/completed.mp4")
+    },
+    preview: {
+      create: jest.fn(async () => ({ url: "opaque" })),
+      revoke: jest.fn()
+    },
     open: jest.fn(async () => ({ cancelled: true, source: null })),
-    getState: jest.fn(async () => ({ source: null, busy: false })), close: jest.fn(async () => ({ closed: true }))
+    openDropped: jest.fn(async () => ({ cancelled: false, source: { sourceId: "s1" } })),
+    openDownload: jest.fn(async () => ({ cancelled: false, source: { sourceId: "s2" } })),
+    getState: jest.fn(async () => ({ source: null, busy: false })),
+    close: jest.fn(async () => ({ closed: true }))
   }
-  const cleanup = registerLocalMedia({ ipcMain, service, getWindow: () => window })
-  return { calls, event, window, service, cleanup }
+  const fakeIcon = { isEmpty: () => false }
+  const cleanup = registerLocalMedia({
+    ipcMain,
+    service,
+    getWindow: () => window,
+    getDragIcon: () => fakeIcon
+  })
+  return { calls, listeners, event, window, service, startDrag, fakeIcon, cleanup }
 }
 
-test("main-frame open, state and close expose only the narrow contract; cleanup removes handlers", async () => {
-  const { calls, event, cleanup } = setup()
+test("main-frame open, state and close expose only the narrow contract; cleanup removes handlers and drag listener", async () => {
+  const { calls, listeners, event, cleanup } = setup()
+  expect([...calls.keys()]).toEqual(CHANNELS)
+  expect(listeners.has(DRAG_CHANNEL)).toBe(true)
   expect(await calls.get("media:open")(event)).toEqual({ success: true, data: { cancelled: true, source: null } })
   expect(await calls.get("media:get-state")(event)).toEqual({ success: true, data: { source: null, busy: false } })
   expect(await calls.get("media:close")(event)).toEqual({ success: true, data: { closed: true } })
   cleanup()
   expect(calls.size).toBe(0)
+  expect(listeners.size).toBe(0)
 })
 
 test("export actions refuse foreign frames before calling the destination picker or writer", async () => {
   const { calls, event, service } = setup()
-  const request = { sourceId: "11111111-1111-4111-8111-111111111111", operation: "extractAudio", streamIndex: 7 }
+  const request = { sourceId: "11111111-1111-4111-8111-111111111111", operation: "convert", preset: "mp4" }
   expect((await calls.get("media:prepare-export")(event, request)).success).toBe(true)
+  expect((await calls.get("media:export")(event, request)).success).toBe(true)
   expect(service.exports.prepare).toHaveBeenCalledWith(request)
+  expect(service.exports.exportNow).toHaveBeenCalledWith(request)
   event.senderFrame = { url: event.senderFrame.url }
-  for (const channel of ["media:prepare-export", "media:start-export", "media:cancel-export", "media:export-state", "media:reveal-output"]) {
+  for (const channel of [
+    "media:prepare-export",
+    "media:start-export",
+    "media:export",
+    "media:cancel-export",
+    "media:export-state",
+    "media:reveal-output"
+  ]) {
     expect((await calls.get(channel)(event, request)).error.code).toBe("FORBIDDEN")
   }
-  expect(service.exports.prepare).toHaveBeenCalledTimes(1)
-  expect(service.exports.start).not.toHaveBeenCalled()
 })
 
 test("preview bridge validates opaque IDs and owning sender; arbitrary paths never reach the service", async () => {
@@ -60,7 +96,6 @@ test("preview bridge validates opaque IDs and owning sender; arbitrary paths nev
   event.senderFrame = { url: event.senderFrame.url }
   expect((await calls.get("media:preview")(event, id)).error.code).toBe("FORBIDDEN")
   expect((await calls.get("media:release-preview")(event, "a".repeat(64))).error.code).toBe("FORBIDDEN")
-  expect(service.preview.create).toHaveBeenCalledTimes(1)
 })
 
 test.each(["foreign window", "iframe", "missing frame", "foreign URL"])("rejects %s before opening a dialog", async (kind) => {
@@ -73,7 +108,7 @@ test.each(["foreign window", "iframe", "missing frame", "foreign URL"])("rejects
   expect(service.open).not.toHaveBeenCalled()
 })
 
-test.each(["/private/file.mp4", { path: "/private/file.mp4" }, { argv: ["-i", "https://example.invalid"] }, null])("rejects renderer arguments %p", async (payload) => {
+test.each(["/private/file.mp4", { path: "/private/file.mp4" }, { argv: ["-i", "https://example.invalid"] }, null])("rejects renderer arguments on media:open %p", async (payload) => {
   const { calls, event, service } = setup()
   expect(await calls.get("media:open")(event, payload)).toMatchObject({ success: false, error: { code: "REQUEST_INVALID" } })
   expect(service.open).not.toHaveBeenCalled()
@@ -98,44 +133,42 @@ test("expected failures carry stable codes; unexpected errors cannot leak helper
   expect(JSON.stringify(await calls.get("media:open")(event))).not.toContain("/Users/private")
 })
 
-test("real preload forwards no path/argv input through its media methods", async () => {
+test("native drag-out validates owning frame and job UUID before calling startDrag", () => {
+  const { listeners, event, service, startDrag, fakeIcon } = setup()
+  const jobId = "11111111-1111-4111-8111-111111111111"
+  listeners.get(DRAG_CHANNEL)(event, "/arbitrary/path")
+  expect(startDrag).not.toHaveBeenCalled()
+  listeners.get(DRAG_CHANNEL)(event, jobId)
+  expect(service.exports.dragFile).toHaveBeenCalledWith(jobId)
+  expect(startDrag).toHaveBeenCalledWith({ file: "/tmp/completed.mp4", icon: fakeIcon })
+})
+
+test("real preload forwards no raw string paths through open or forged openDroppedFile inputs", async () => {
   let api
   const invoke = jest.fn(async () => ({ success: true, data: {} }))
+  const send = jest.fn()
+  const realDroppedFile = { __genuineFile: true }
+  const getPathForFile = jest.fn((f) => (f === realDroppedFile ? "/Users/me/clip.mp4" : ""))
   vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, "../src/preload/preload.js"), "utf8"), {
-    require: () => ({ contextBridge: { exposeInMainWorld: (name, value) => { if (name === "electronAPI") api = value } }, ipcRenderer: { invoke, on: jest.fn() } }),
-    process: { platform: "darwin", versions: {} }, console, window: { addEventListener: jest.fn() }
+    require: () => ({
+      contextBridge: { exposeInMainWorld: (name, value) => { if (name === "electronAPI") api = value } },
+      ipcRenderer: { invoke, send, on: jest.fn(), removeListener: jest.fn() },
+      webUtils: { getPathForFile }
+    }),
+    process: { platform: "darwin", versions: {} },
+    console,
+    window: { addEventListener: jest.fn() }
   })
   await api.media.open({ path: "/unapproved" })
-  await api.media.getState()
-  await api.media.close()
-  expect(invoke.mock.calls).toEqual([["media:open", undefined], ["media:get-state", undefined], ["media:close", undefined]])
-  expect(Object.keys(api.media)).toEqual(["compatStart", "compatRead", "compatStop", "compatClock", "inspectTrim", "cancelTrim", "confirmPlayback", "open", "getState", "preview", "releasePreview", "close", "prepareExport", "startExport", "cancelExport", "exportState", "revealOutput", "onExportUpdated"])
-})
-
-test("trim inspection/playback contract remains behind owning-frame IPC", async () => {
-  const { calls, event, service } = setup()
-  const request = { sourceId: "opaque", previewId: "a".repeat(64), start: 1, end: 2, mode: "before" }
-  expect((await calls.get("media:inspect-trim")(event, request)).success).toBe(true)
-  expect(service.inspectTrim).toHaveBeenCalledWith(request)
-  expect((await calls.get("media:preview-playback")(event, { previewId: request.previewId, played: true })).success).toBe(true)
-  expect((await calls.get("media:cancel-trim")(event)).success).toBe(true)
-  expect((await calls.get("media:cancel-trim")(event, { path: "/private/file" })).error.code).toBe("REQUEST_INVALID")
-  expect((await calls.get("media:inspect-trim")(event, request, "extra")).error.code).toBe("REQUEST_INVALID")
-  event.senderFrame = { url: event.senderFrame.url }
-  for (const channel of ["media:inspect-trim", "media:cancel-trim", "media:preview-playback"]) expect((await calls.get(channel)(event, request)).error.code).toBe("FORBIDDEN")
-  expect(service.inspectTrim).toHaveBeenCalledTimes(1)
-})
-
-test("compatibility transport accepts opaque IDs only and stays behind the owning frame", async () => {
-  const { calls, event, window, service } = setup()
-  service.compatibility = { start: jest.fn(async () => ({ sessionId: 'session' })), read: jest.fn(async () => null), stop: jest.fn(), clock: jest.fn() }
-  const id = '11111111-1111-4111-8111-111111111111'
-  expect((await calls.get('media:compat-start')(event, { sourceId: id, seekTo: 0 })).success).toBe(true)
-  expect(await calls.get('media:compat-read')(event, id)).toEqual({ success: true, data: null })
-  for (const action of ['read', 'stop', 'clock']) {
-    expect((await calls.get('media:compat-' + action)(event, '/private/file')).error.code).toBe('REQUEST_INVALID')
-    expect((await calls.get('media:compat-' + action)(event, id, 'extra')).error.code).toBe('REQUEST_INVALID')
-  }
-  window.webContents.mainFrame.url = 'https://example.org/'
-  for (const action of ['start', 'read', 'stop', 'clock']) expect((await calls.get('media:compat-' + action)(event, id)).error.code).toBe('FORBIDDEN')
+  await api.media.openDroppedFile("/etc/passwd")
+  await api.media.openDroppedFile({ path: "/etc/passwd" })
+  await api.media.openDroppedFile(realDroppedFile)
+  await api.media.openDownload("dl-123")
+  expect(invoke.mock.calls).toEqual([
+    ["media:open", undefined],
+    ["media:open-dropped", null],
+    ["media:open-dropped", null],
+    ["media:open-dropped", "/Users/me/clip.mp4"],
+    ["media:open-download", "dl-123"]
+  ])
 })

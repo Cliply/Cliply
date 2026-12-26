@@ -34,7 +34,7 @@ async function run({ window, service, userData, cliplyApp }) {
   assert.equal(wc.getLastWebPreferences().sandbox, true)
   for (const [filename, element] of [["preview.mp4", "video"], ["preview.wav", "audio"], ["preview.mp4", "video"]]) {
     service.selectFile = async () => path.join(userData, filename)
-    await click(facts.playback.length ? "Change file" : "Open local file")
+    await click(facts.playback.length ? "Change file" : "Format local file")
     await wait(`document.querySelector('main')?.textContent.includes(${JSON.stringify(filename)}) && !!document.querySelector('${element}[src]') && !Array.from(document.querySelectorAll('button')).some(e=>e.textContent.trim() === 'Cancel')`)
     await wait(`document.querySelector('${element}')?.readyState >= 2`)
     const played = await js(`(async () => {
@@ -91,10 +91,10 @@ async function run({ window, service, userData, cliplyApp }) {
   assert.equal(await js(`fetch(${JSON.stringify(url)}).then(r=>r.ok).catch(()=>false)`), false)
   service.preview.now = clock
   facts.expiredTokenDeniedWithAdvancedClock = true
-  await click("Back to downloads")
+  await click("Back to downloader")
   await wait("!document.querySelector('video') && !document.querySelector('audio')")
   assert.equal(service.preview.grant, null)
-  await click("Return to local file")
+  await click("Return to formatter")
   await wait("document.querySelector('video')?.readyState >= 2")
   assert.notEqual(service.preview.grant.url, url)
   assert(Math.abs(await js("document.querySelector('video').currentTime") - 2) < 0.2, "route return restores position")
@@ -103,11 +103,11 @@ async function run({ window, service, userData, cliplyApp }) {
   // clock rejection. Reload must retain the position saved before unloading.
   const ttl = service.preview.ttlMs
   service.preview.ttlMs = 1200
-  await click("Back to downloads")
+  await click("Back to downloader")
   await wait("!document.querySelector('video')")
-  await click("Return to local file")
+  await click("Return to formatter")
   await wait("document.querySelector('video')?.readyState >= 2")
-  await wait("Array.from(document.querySelectorAll('[role=alert]')).some(e=>e.textContent.includes('Preview access expired'))")
+  await wait("Array.from(document.querySelectorAll('[role=alert]')).some(e=>e.textContent.includes('Preview expired'))")
   service.preview.ttlMs = ttl
   await click("Reload preview")
   await wait("document.querySelector('video')?.readyState >= 2")
@@ -126,7 +126,7 @@ async function run({ window, service, userData, cliplyApp }) {
   // Readable decoder failure must retain the probed source and track metadata.
   service.selectFile = async () => path.join(userData, "unsupported.mkv")
   await click("Change file")
-  await wait("Array.from(document.querySelectorAll('[role=alert]')).some(e=>e.textContent.includes('Preview unavailable'))")
+  await wait("Array.from(document.querySelectorAll('[role=alert]')).some(e=>e.textContent.includes('Browser preview unavailable'))")
   assert(service.source)
   facts.unsupportedProbeRetained = true
   service.selectFile = async () => path.join(userData, "preview.mp4")
@@ -139,18 +139,10 @@ async function run({ window, service, userData, cliplyApp }) {
     await wait("!document.documentElement.classList.contains('dark')")
     await new Promise(r => setTimeout(r, 300))
     fs.writeFileSync(path.join(dir, "workspace-en-light.png"), (await wc.capturePage()).toPNG())
-    // Exercise the actual locale control (EN/RU toggle), then capture dark mode.
-    await require("./smoke-editor-workspace").setPreferences({ window, locale: "ru", dark: true })
-    await wait("document.documentElement.lang === 'ru'")
-    await wait("document.documentElement.classList.contains('dark')")
-    await new Promise(r => setTimeout(r, 300))
-    fs.writeFileSync(path.join(dir, "workspace-ru-dark.png"), (await wc.capturePage()).toPNG())
-    await js("window.scrollTo(0, document.body.scrollHeight)")
-    await new Promise(r => setTimeout(r, 200))
-    fs.writeFileSync(path.join(dir, "workspace-ru-tracks.png"), (await wc.capturePage()).toPNG())
     fs.writeFileSync(path.join(dir, "native-preview.json"), JSON.stringify(facts, null, 2) + "\n")
   }
   fs.appendFileSync(path.join(userData, "preview.mp4"), "changed")
+  await js("window.dispatchEvent(new Event('focus'))")
   await wait("!document.querySelector('video') && !!document.querySelector('[role=alert]')")
   assert.equal(service.preview.grant, null)
   facts.sourceChangeRevoked = true

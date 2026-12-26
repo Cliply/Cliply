@@ -38,11 +38,11 @@ function startExportProcess(executable, args, { inputFd, outputFd, onProgress = 
       if (ended || failure) return
       const text = chunk.toString("utf8")
       tail = (tail + text).slice(-16384)
-      line += text
+      const lines = (line + text).split(/\r\n|\r|\n/)
+      line = lines.pop()
       if (line.length > 65536) { stop("EXPORT_FAILED"); return }
-      const lines = line.split("\n"); line = lines.pop()
       for (const item of lines) {
-        const match = /^out_time_us=(\d+)\r?$/.exec(item)
+        const match = /^out_time_us=(\d+)$/.exec(item)
         if (match && Number.isSafeInteger(Number(match[1]))) onProgress(Number(match[1]) / 1000000)
       }
     })

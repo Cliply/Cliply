@@ -56,4 +56,14 @@ test("overlong diagnostics cause bounded cancellation; disk-full errors have an 
   await expect(s.process.result).rejects.toMatchObject({ code: "EXPORT_FAILED" })
   const disk = setup(); disk.child.stderr.emit("data", Buffer.from("/private/output: No space left on device\n")); disk.child.emit("close", 1)
   await expect(disk.process.result).rejects.toMatchObject({ code: "OUTPUT_SPACE" })
+
+  // Large >64 KiB pipe chunks of newline- or CR-delimited progress lines must NOT false-abort
+  const healthy = setup()
+  const manyLines = ("out_time_us=2000000\r\nwarning\r").repeat(2500)
+  expect(manyLines.length).toBeGreaterThan(65536)
+  healthy.child.stderr.emit("data", Buffer.from(manyLines))
+  expect(healthy.child.send).not.toHaveBeenCalled()
+  expect(healthy.onProgress).toHaveBeenCalledWith(2)
+  healthy.child.emit("close", 0)
+  await healthy.process.result
 })

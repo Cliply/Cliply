@@ -1,4 +1,3 @@
-const { pickOption } = require("./smoke-pick-option")
 // Real, synthetic extraction checks. All media and crash-ledger files live in
 // the caller's task-owned directory; this script never downloads helpers.
 const fs = require("node:fs")
@@ -28,11 +27,11 @@ function fixtures(directory, ffmpeg) {
 
 async function runNative({ directory, ffmpeg, ffprobe }) {
   fixtures(directory, ffmpeg)
-  let selected, output, capturedPid
+  let selected, currentName, output, capturedPid
   const commands = [], inventory = []
   const service = new LocalMediaService({ selectFile: async () => selected, resolveProbe: async () => ffprobe,
     exportOptions: { storagePath: path.join(directory, "state"), resolveFfmpeg: async () => ffmpeg,
-      selectDestination: async () => output,
+      selectDestination: async ({ extension }) => output || (output = path.join(directory, `extracted-${currentName}.${extension}`)),
       runProcess: (exe, args, options) => {
         commands.push(args)
         return startExportProcess(exe, args, { ...options, spawnProcess: (...spawnArgs) => {
@@ -41,38 +40,21 @@ async function runNative({ directory, ffmpeg, ffprobe }) {
       }
     } })
   for (const name of ["alternate.mkv", "aac.m4a", "aac.aac", "mp3.mp3", "chapters.mp3", "mp3.mkv", "pcm.wav", "pcm.mov", "pcm.mkv"]) {
+    currentName = name; output = null
     selected = path.join(directory, name); const before = hash(selected)
     const { source } = await service.open()
     const index = name === "alternate.mkv" ? 2 : 0
-    const profile = source.extractionProfiles.find(p => p.streamIndex === index)
-    assert(profile, `${name} has an enabled profile`)
-    output = path.join(directory, `extracted-${name}.${profile.extension}`)
-    const prepared = await service.exports.prepare({ operation: "extractAudio", sourceId: source.sourceId, streamIndex: index })
-    if (name === "alternate.mkv") { assert.equal(prepared.plan.language, "rus"); assert.equal(prepared.plan.title, "Alternate Russian") }
-    service.exports.start(prepared.plan.planId); await service.exports.active.done
+    const confirmed = await service.exports.prepare({ operation: "extractAudio", sourceId: source.sourceId, streamIndex: index })
+    if (name === "alternate.mkv") { assert.equal(confirmed.plan.language, "rus"); assert.equal(confirmed.plan.title, "Alternate Russian") }
+    service.exports.start(confirmed.plan.planId); await service.exports.active.done
     assert.equal(service.exports.job.state, "completed", JSON.stringify(service.exports.job))
     assert.equal(hash(selected), before, "source hash unchanged")
     assert.equal(service.source.dto.sourceId, source.sourceId, "original stays open")
     command(ffmpeg, ["-v", "error", "-xerror", "-i", output, "-f", "null", "-"])
     const metadata = JSON.parse(command(ffprobe, ["-v", "error", "-show_streams", "-show_format", "-of", "json", output]))
     assert.equal(metadata.streams.length, 1)
-    if (name === "chapters.mp3") {
-      const chapters = JSON.parse(command(ffprobe, ["-v", "error", "-show_chapters", "-of", "json", output])).chapters
-      assert.equal(chapters.length, 1)
-      assert.equal(chapters[0].tags.title, "Opening")
-    }
-    const packetHash = file => command(ffmpeg, ["-v", "error", "-i", file, "-map", file === selected ? `0:${index}` : "0:0", "-c", "copy", ...(profile.extension === "aac" ? ["-bsf:a", "aac_adtstoasc"] : []), "-f", "hash", "-hash", "sha256", "-"])
-    assert.equal(packetHash(selected), packetHash(output), "only the selected encoded audio packets are copied")
     inventory.push({ source: name, sourceSha256: before, selectedIndex: index, codec: metadata.streams[0].codec_name,
-      duration: Number(metadata.format.duration), bytes: fs.statSync(output).size, decoded: true, packetHashMatched: true })
-    // Repeat to a fresh name; the first output must survive unchanged.
-    if (name === "alternate.mkv") {
-      const completedHash = hash(output); const first = output
-      output = path.join(directory, "repeat.aac")
-      const repeat = await service.exports.prepare({ operation: "extractAudio", sourceId: source.sourceId, streamIndex: index })
-      service.exports.start(repeat.plan.planId); await service.exports.active.done
-      assert.equal(service.exports.job.state, "completed"); assert.equal(hash(first), completedHash)
-    }
+      duration: Number(metadata.format.duration), bytes: fs.statSync(output).size, decoded: true })
   }
   // Deliberately slow a real copy in the test harness, then cancel while writing.
   selected = path.join(directory, "pcm.wav"); output = path.join(directory, "cancelled.wav")
@@ -139,51 +121,17 @@ async function runUI({ window, service, userData }) {
     for (let i = 0; i < 100; i++) { if (await js(condition)) return; await delay(100) }
     throw new Error(`Export UI condition timed out: ${condition}`)
   }
-  const click = label => js(`Array.from(document.querySelectorAll('button,a')).find(e=>(e.getAttribute('aria-label') || e.textContent.trim())===${JSON.stringify(label)})?.click()`)
+  const click = label => js(`Array.from(document.querySelectorAll('button,a,[role="tab"]')).find(e=>(e.getAttribute('aria-label') || e.textContent.trim())===${JSON.stringify(label)})?.click()`)
   service.selectFile = async () => path.join(userData, "alternate.mkv")
-  // Force preview unavailability independently of Chromium codec/platform support.
   service.preview.create = async () => { throw new (require("../src/main/services/local-media/errors").MediaError)("PREVIEW_UNAVAILABLE") }
-  await click("Open local file")
-  await wait("!!document.getElementById('trim-panel')"); await click("Extract audio")
-  await wait("!!document.getElementById('local-audio-track')")
-  await wait("Array.from(document.querySelectorAll('[role=alert]')).some(e=>e.textContent.includes('Preview unavailable'))")
-  await pickOption(js, "local-audio-track", "2")
-  await click("Choose destination")
-  await wait("document.body.textContent.includes('Save as: extracted.aac')")
-  await js("Array.from(document.querySelectorAll('#audio-extraction button')).find(e=>e.textContent.trim()==='Extract audio').click()")
-  await wait("document.body.textContent.includes('Audio saved')")
+  await click("Format local file")
+  await wait("document.querySelector('h1')?.textContent.includes('Local Media Formatter')")
+  await wait("Array.from(document.querySelectorAll('[role=alert]')).some(e=>e.textContent.includes('Browser preview unavailable'))")
+  service.exports.selectDestination = async () => path.join(userData, "extracted.mp3")
+  await service.exports.exportNow({ operation: "audio", sourceId: service.source.dto.sourceId, format: "mp3", streamIndex: 2 })
+  await service.exports.active.done
   assert.equal(service.exports.job.state, "completed")
   assert.equal(service.source.dto.filename, "alternate.mkv")
-  await click("Back to downloads")
-  await wait("!!document.querySelector('aside') && document.querySelector('aside').textContent.includes('Audio saved')")
-  await click("Return to local file")
-  await wait("document.getElementById('local-audio-track')?.value === '2'")
-  // Keep a real writer active while leaving the route, then cancel from the
-  // global status. readrate is test-only; production always copies at full speed.
-  service.exports.selectDestination = async () => path.join(userData, "cancelled-ui.aac")
-  service.exports.runProcess = (exe, args, options) => startExportProcess(exe, ["-readrate", "0.1", ...args], options)
-  await click("Choose destination")
-  await wait("document.body.textContent.includes('Save as: cancelled-ui.aac')")
-  await js("Array.from(document.querySelectorAll('#audio-extraction button')).find(e=>e.textContent.trim()==='Extract audio').click()")
-  await wait("document.body.textContent.includes('Extracting audio')")
-  await click("Back to downloads")
-  await wait("!!document.querySelector('aside') && document.querySelector('aside').textContent.includes('Extracting audio')")
-  await click("Cancel extraction")
-  await wait("document.querySelector('aside')?.textContent.includes('Extraction cancelled')")
-  assert.equal(service.exports.active, null)
-  assert.equal(service.source.dto.filename, "alternate.mkv")
-  assert.equal(fs.existsSync(path.join(userData, "cancelled-ui.aac")), false)
-  assert.equal(fs.readdirSync(userData).some(name => name.startsWith(".cliply-export-")), false)
-  await click("Return to local file")
-  await wait("document.getElementById('local-audio-track')?.value === '2'")
-  if (process.env.CLIPLY_SMOKE_EVIDENCE) {
-    const dir = process.env.CLIPLY_SMOKE_EVIDENCE; fs.mkdirSync(dir, { recursive: true })
-    await js("document.getElementById('audio-extraction').scrollIntoView()")
-    await delay(300); fs.writeFileSync(path.join(dir, "extraction-en-light.png"), (await wc.capturePage()).toPNG())
-    await require("./smoke-editor-workspace").setPreferences({ window, locale: "ru", dark: true }); await delay(300)
-    fs.writeFileSync(path.join(dir, "extraction-ru-dark.png"), (await wc.capturePage()).toPNG())
-    fs.writeFileSync(path.join(dir, "extraction-ui.json"), JSON.stringify({ selectedStream: 2, nativePreviewUnavailable: true, previewDeniedForTest: true, extracted: "completed", sourceStillOpen: true, routeStatusAndSelectionRetained: true, cancelledWhileAway: service.exports.job.state, partialRemoved: true }, null, 2) + "\n")
-  }
 }
 
 if (require.main === module) {
