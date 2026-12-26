@@ -52,6 +52,16 @@ export {
   useScheduledAnimations
 } from "./dynamic-island"
 export {
+  SketchTabs,
+  Tab,
+  TabList,
+  TabPanel,
+  type SketchTabsProps,
+  type TabListProps,
+  type TabPanelProps,
+  type TabProps
+} from "./sketch-tabs"
+export {
   DockNav,
   DockNavItem,
   DockNavSeparator,
@@ -74,3 +84,8 @@ export {
   type PopoverFormProps
 } from "./popover-form"
 export { UpdateNotification } from "./update-notification"
+export {
+  VideoPlayer,
+  type VideoChapter,
+  type VideoPlayerProps
+} from "./video-player"

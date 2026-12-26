@@ -14,14 +14,21 @@ afterEach(() => {
 })
 
 test.each([
-  ["en", "join discord", "send feedback"],
-  ["ru", "в discord", "оставить отзыв"]
-] as const)("%s offers Discord and keeps direct feedback through the browser bridge", (locale, join, feedback) => {
-  useLocale.setState({ locale })
-  render(<FeedbackCard />)
+  ["en", "join discord", "buy me a coffee"],
+  ["ru", "в discord", "угостить кофе"]
+] as const)(
+  "%s offers Discord and Buy me a coffee through the browser bridge",
+  (locale, join, donate) => {
+    useLocale.setState({ locale })
+    render(<FeedbackCard />)
 
-  fireEvent.click(screen.getByRole("link", { name: join }))
-  expect(systemApi.openExternal).toHaveBeenLastCalledWith("https://discord.gg/kjhtgYFFbh")
-  fireEvent.click(screen.getByRole("link", { name: feedback }))
-  expect(systemApi.openExternal).toHaveBeenLastCalledWith("https://cliply.space/hey")
-})
+    fireEvent.click(screen.getByRole("link", { name: join }))
+    expect(systemApi.openExternal).toHaveBeenLastCalledWith(
+      "https://discord.gg/kjhtgYFFbh"
+    )
+    fireEvent.click(screen.getByRole("link", { name: donate }))
+    expect(systemApi.openExternal).toHaveBeenLastCalledWith(
+      "https://buymeacoffee.com/itssdevk"
+    )
+  }
+)

@@ -383,7 +383,7 @@ const DynamicIslandContent = ({
       id={id}
       layout={autoHeight && !reduce ? "size" : false}
       className={cn(
-        "mx-auto max-w-[calc(100vw-2rem)] overflow-hidden bg-slate-950/95 text-slate-50 shadow-2xl ring-1 ring-white/15 backdrop-blur-xl",
+        "mx-auto max-w-[calc(100vw-2rem)] overflow-hidden border border-slate-300/75 bg-white/92 text-slate-900 shadow-xl backdrop-blur-xl dark:border-slate-700/75 dark:bg-slate-900/92 dark:text-slate-50",
         className
       )}
       initial={reduce ? false : { opacity: 0, scale: 0.94, y: 12 }}

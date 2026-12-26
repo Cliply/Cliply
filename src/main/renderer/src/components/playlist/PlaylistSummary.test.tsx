@@ -112,7 +112,7 @@ describe("a partial run", () => {
 
     // "1 skipped" alone leaves the user to diff a folder against a playlist
     expect(
-      screen.getByText(/Not saved: "3 Things I Wish I Knew When I Was Broke"\./)
+      screen.getByText(/not saved: "3 Things I Wish I Knew When I Was Broke"\./)
     ).toBeDefined()
   })
 
@@ -148,7 +148,7 @@ describe("a partial run", () => {
     )
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Retry the 2 that failed" })
+      screen.getByRole("button", { name: "retry the 2 that failed" })
     )
 
     expect(on.onRetry).toHaveBeenCalledWith([3, 9])
@@ -165,7 +165,7 @@ describe("a partial run", () => {
     )
 
     expect(
-      screen.getByRole("button", { name: "Retry the 1 that failed" })
+      screen.getByRole("button", { name: "retry the 1 that failed" })
     ).toBeDefined()
   })
 })
@@ -210,7 +210,7 @@ describe("videos the archive already had", () => {
       />
     )
 
-    expect(screen.queryByRole("button", { name: /Retry/ })).toBeNull()
+    expect(screen.queryByRole("button", { name: /retry/i })).toBeNull()
     expect(screen.queryByText(/not saved/i)).toBeNull()
   })
 
@@ -279,7 +279,7 @@ describe("the other two endings", () => {
     )
 
     expect(screen.getByText("3 of 9 videos saved, 6 skipped.")).toBeDefined()
-    expect(screen.getByText(/Videos already saved are kept/)).toBeDefined()
+    expect(screen.getByText(/videos already saved are kept/)).toBeDefined()
   })
 })
 

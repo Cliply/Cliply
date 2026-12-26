@@ -254,9 +254,9 @@ describe("the playlist plurals", () => {
   )
 
   test.each([
-    [1, "Download 1 track"],
-    [2, "Download 2 tracks"],
-    [100, "Download 100 tracks"]
+    [1, "download 1 track"],
+    [2, "download 2 tracks"],
+    [100, "download 100 tracks"]
   ])("english offers to download %i", async (n, expected) => {
     expect((await inEnglish())("playlist.downloadTracks", { n })).toBe(expected)
   })
@@ -291,7 +291,7 @@ describe("the playlist plurals", () => {
 
   test("and english leaves that one alone", async () => {
     expect((await inEnglish())("playlist.retryFailed", { n: 3 })).toBe(
-      "Retry the 3 that failed"
+      "retry the 3 that failed"
     )
   })
 

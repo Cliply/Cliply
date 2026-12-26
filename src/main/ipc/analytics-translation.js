@@ -29,7 +29,9 @@ const RENDERER_EVENTS = new Set([
   // the outcome of the coffee prompt. which button someone pressed is a
   // renderer-side fact by definition - main sends the prompt and hears nothing
   // more - so it belongs to the same category as the six above
-  "support_prompt_clicked"
+  "support_prompt_clicked",
+  // which button someone pressed on the app update pill
+  "app_update_action"
 ])
 
 /**

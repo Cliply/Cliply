@@ -8,6 +8,25 @@ const { ExportOutput, destination, key, stamp } = require("./export-output")
 const { startExportProcess } = require("./export-process")
 const { startProbe } = require("./probe")
 const { EMPTY_CAPABILITIES } = require("./hw-accel")
+const {
+  durationBucket,
+  elapsedBucket,
+  fileSizeBucket,
+  savingsBucket,
+  localOperationLabel,
+  localPresetLabel,
+  localTargetMbLabel,
+  localEncoderMode
+} = require("../../utils/analytics-helpers")
+
+const SILENT_PREPARE_ERRORS = new Set([
+  "EXPORT_CANCELLED",
+  "CANCELLED",
+  "CLOSED",
+  "EXPORT_BUSY",
+  "REQUEST_INVALID",
+  "FORBIDDEN"
+])
 
 const TERMINAL = new Set(["completed", "cancelled", "failed", "interrupted"])
 const safeError = (error) => (
@@ -42,6 +61,7 @@ class LocalExport {
     storagePath,
     revealOutput,
     hardware = null,
+    onTrack = null,
     onUpdate = () => {},
     runProcess = startExportProcess,
     runProbe = startProbe
@@ -59,6 +79,7 @@ class LocalExport {
       runProcess,
       runProbe
     })
+    this.onTrack = typeof onTrack === "function" ? onTrack : null
     this.output = new ExportOutput(storagePath)
     this.revision = 0
     this.plan = null
@@ -154,12 +175,41 @@ class LocalExport {
     return executable
   }
 
+  track(event, properties) {
+    if (!this.onTrack) return
+    try {
+      this.onTrack(event, properties)
+    } catch {
+      /* telemetry never interrupts local media exports */
+    }
+  }
+
   async prepare(request) {
     if (this.frozen) throw new MediaError("CLOSED")
     if (this.busy || this.isInspecting()) throw new MediaError("EXPORT_BUSY")
     const source = this.getSource()
     // Validate request synchronously first so malformed payloads reject before reservation.
-    const dryPlan = planExport(source?.dto, request, EMPTY_CAPABILITIES)
+    let dryPlan
+    try {
+      dryPlan = planExport(source?.dto, request, EMPTY_CAPABILITIES)
+    } catch (error) {
+      const safe = safeError(error)
+      if (!SILENT_PREPARE_ERRORS.has(safe.code)) {
+        const op = localOperationLabel(request?.operation)
+        if (op) {
+          this.track("local_export_failed", {
+            operation: op,
+            export_preset: localPresetLabel(request),
+            target_mb: localTargetMbLabel(request),
+            hw_fallback: false,
+            is_trimmed: Boolean(request?.trim),
+            local_error_code: safe.code,
+            progress_at_failure: 0
+          })
+        }
+      }
+      throw error
+    }
     const reservation = {}
     this.preparing = reservation
     this.plan = null
@@ -168,6 +218,7 @@ class LocalExport {
       if (this.frozen || this.preparing !== reservation) throw new MediaError("EXPORT_CANCELLED")
       if (source !== this.getSource()) throw new MediaError("SOURCE_CHANGED")
     }
+    let activeProfile = dryPlan
     try {
       await this.ready
       check()
@@ -188,6 +239,7 @@ class LocalExport {
       const profile = capabilities === EMPTY_CAPABILITIES
         ? dryPlan
         : planExport(source.dto, request, capabilities)
+      activeProfile = profile
       const defaultName = defaultOutputFilename(source.dto.filename, profile)
       const defaultDirectory = source.identity?.realPath ? path.dirname(source.identity.realPath) : undefined
       const selected = await this.selectDestination({
@@ -211,6 +263,21 @@ class LocalExport {
       }
       this.plan = { source, target, profile, summary }
       return { cancelled: false, plan: summary }
+    } catch (error) {
+      const safe = safeError(error)
+      if (!SILENT_PREPARE_ERRORS.has(safe.code)) {
+        this.track("local_export_failed", {
+          operation: localOperationLabel(activeProfile.operation),
+          export_preset: localPresetLabel(activeProfile),
+          target_mb: localTargetMbLabel(activeProfile),
+          encoder_mode: localEncoderMode(activeProfile.mode),
+          hw_fallback: false,
+          is_trimmed: Boolean(activeProfile.trimmed),
+          local_error_code: safe.code,
+          progress_at_failure: 0
+        })
+      }
+      throw error
     } finally {
       if (this.preparing === reservation) this.preparing = null
       this.emit()
@@ -225,7 +292,14 @@ class LocalExport {
       throw new MediaError("PLAN_EXPIRED")
     }
     this.plan = null
-    const active = { cancelled: false, process: null, published: false, done: null }
+    const active = {
+      cancelled: false,
+      process: null,
+      published: false,
+      hwFallback: false,
+      startedAt: Date.now(),
+      done: null
+    }
     this.active = active
     this.job = {
       jobId: randomUUID(),
@@ -246,6 +320,16 @@ class LocalExport {
       cleanupWarning: false
     }
     this.emit()
+    this.track("local_export_started", {
+      operation: localOperationLabel(plan.profile.operation),
+      export_preset: localPresetLabel(plan.profile),
+      target_mb: localTargetMbLabel(plan.profile),
+      encoder_mode: localEncoderMode(plan.profile.mode),
+      is_trimmed: Boolean(plan.profile.trimmed),
+      is_muted: Boolean(plan.profile.muted),
+      source_size_bucket: fileSizeBucket(plan.source.dto.bytes),
+      duration_bucket: durationBucket(plan.profile.duration)
+    })
     active.done = new Promise((resolve) => setImmediate(resolve)).then(() => this.execute(active, plan))
     return this.snapshot()
   }
@@ -386,6 +470,7 @@ class LocalExport {
           error.code === "EXPORT_FAILED"
         )
         if (!canFallback) throw error
+        active.hwFallback = true
         await this.validateSource(plan.source)
         check()
         await openVerifiedInput()
@@ -417,7 +502,9 @@ class LocalExport {
         jobId: this.job.jobId,
         path: owned.final,
         fileKey: published?.fileKey || owned.fileKey,
-        stamp: published?.stamp || null
+        stamp: published?.stamp || null,
+        operation: localOperationLabel(plan.profile.operation),
+        exportPreset: localPresetLabel(plan.profile)
       }
       terminal = "completed"
     } catch (error) {
@@ -442,14 +529,55 @@ class LocalExport {
           this.recoveryError = "EXPORT_CLEANUP"
         }
       }
+      const progressAtEnd = this.job.progress
+      const effectiveMode = this.job.mode || plan.profile.mode
+      const outputBytes = this.job.outputBytes
+      const elapsed = elapsedBucket(Date.now() - active.startedAt)
       this.active = null
       this.update({
         state: terminal,
-        progress: terminal === "completed" ? 100 : this.job.progress,
+        progress: terminal === "completed" ? 100 : progressAtEnd,
         etaSeconds: null,
         error: errorCode,
         cleanupWarning
       })
+
+      const common = {
+        operation: localOperationLabel(plan.profile.operation),
+        export_preset: localPresetLabel(plan.profile),
+        target_mb: localTargetMbLabel(plan.profile),
+        encoder_mode: localEncoderMode(effectiveMode),
+        is_trimmed: Boolean(plan.profile.trimmed)
+      }
+      if (terminal === "completed") {
+        const sourceBytes = plan.source.dto.bytes
+        this.track("local_export_completed", {
+          ...common,
+          hw_fallback: Boolean(active.hwFallback),
+          is_muted: Boolean(plan.profile.muted),
+          source_size_bucket: fileSizeBucket(sourceBytes),
+          output_size_bucket: fileSizeBucket(outputBytes),
+          savings_bucket: savingsBucket(sourceBytes, outputBytes),
+          duration_bucket: durationBucket(plan.profile.duration),
+          elapsed_bucket: elapsed
+        })
+      } else if (terminal === "cancelled") {
+        if (!this.frozen) {
+          this.track("local_export_cancelled", {
+            ...common,
+            progress_at_cancel: Math.round(progressAtEnd || 0),
+            elapsed_bucket: elapsed
+          })
+        }
+      } else {
+        this.track("local_export_failed", {
+          ...common,
+          hw_fallback: Boolean(active.hwFallback),
+          local_error_code: errorCode || "EXPORT_FAILED",
+          progress_at_failure: Math.round(progressAtEnd || 0),
+          elapsed_bucket: elapsed
+        })
+      }
     }
   }
 
@@ -509,7 +637,21 @@ class LocalExport {
       throw new MediaError("OUTPUT_CHANGED")
     }
     await this.revealOutput(this.completed.path)
+    this.track("local_export_output_action", {
+      output_action: "reveal",
+      operation: this.completed.operation,
+      export_preset: this.completed.exportPreset
+    })
     return { revealed: true }
+  }
+
+  noteDragOut(jobId) {
+    if (!this.completed || this.completed.jobId !== jobId) return
+    this.track("local_export_output_action", {
+      output_action: "drag_out",
+      operation: this.completed.operation,
+      export_preset: this.completed.exportPreset
+    })
   }
 
   // Synchronous path verification for Electron webContents.startDrag during a

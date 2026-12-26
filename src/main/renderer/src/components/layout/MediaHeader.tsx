@@ -1,5 +1,4 @@
 import { DownloadsToggle } from "@/components/downloads/DownloadsToggle"
-import { ModeToggle } from "@/components/ui/mode-toggle"
 import { CompactSearch } from "@/components/video/CompactSearch"
 import type { Platform } from "@/lib/stores/store"
 
@@ -66,7 +65,6 @@ export function MediaHeader({ onReset, platform }: MediaHeaderProps) {
 
         <div className="flex flex-shrink-0 items-center gap-2 app-no-drag">
           <DownloadsToggle />
-          <ModeToggle />
         </div>
       </div>
     </div>

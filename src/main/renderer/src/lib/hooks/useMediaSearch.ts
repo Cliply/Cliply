@@ -1,9 +1,11 @@
-import { useEffect } from "react"
+import { useEffect, useRef } from "react"
 import { useForm, type UseFormReturn } from "react-hook-form"
 import { toast } from "sonner"
 
 import {
   durationBucket,
+  isUnsupportedSiteUrl,
+  loadMsBucket,
   playlistSizeBucket,
   track,
   urlKind
@@ -41,6 +43,7 @@ interface MediaSearchResult {
   form: UseFormReturn<{ url: string }>
   isLoading: boolean
   onSubmit: (data: { url: string }) => Promise<void>
+  onInvalid: () => void
   handleClear: () => void
   config: PlatformConfig
 }
@@ -90,6 +93,8 @@ export function useMediaSearch(
           ? igIsLoading
           : ptIsLoading
 
+  const lastUnsupportedUrl = useRef<string | null>(null)
+
   const form = useForm<{ url: string }>({
     resolver: config.formResolver,
     defaultValues: { url }
@@ -99,7 +104,19 @@ export function useMediaSearch(
     form.reset({ url })
   }, [form, url, platform])
 
+  const onInvalid = () => {
+    if (options?.onSearch) return
+    const candidate = (form.getValues("url") ?? "").trim()
+    if (!candidate || candidate === lastUnsupportedUrl.current) return
+    if (!isUnsupportedSiteUrl(candidate)) return
+
+    lastUnsupportedUrl.current = candidate
+    // counts aggregate demand for unsupported sites without sending the url or host
+    track("url_submitted", { platform: "unsupported", url_kind: "video" })
+  }
+
   const onSubmit = async (data: { url: string }) => {
+    lastUnsupportedUrl.current = null
     if (options?.onSearch) {
       options.onSearch(data.url)
       return
@@ -137,11 +154,13 @@ export function useMediaSearch(
   }
 
   const handleClear = () => {
+    lastUnsupportedUrl.current = null
     form.reset({ url: "" })
     config.store.reset()
+    setShowMediaDetails(false)
   }
 
-  return { form, isLoading, onSubmit, handleClear, config }
+  return { form, isLoading, onSubmit, onInvalid, handleClear, config }
 }
 
 /**
@@ -194,10 +213,13 @@ async function loadSingleVideo(
     instagramVersion === null ||
     useInstagramStore.getState().isCurrentLookup(instagramVersion)
 
+  const startedAt = performance.now()
+
   try {
     config.store.setIsLoading(true)
     if (platform !== "instagram") config.store.setUrl(url)
     const summary = await config.fetchAndStore(url)
+    const elapsedMs = performance.now() - startedAt
     if (!isCurrent()) return
     reveal()
     toast.success(t(config.successMessage))
@@ -205,7 +227,8 @@ async function loadSingleVideo(
     track("media_info_loaded", {
       platform,
       duration_bucket: durationBucket(summary.durationSeconds),
-      formats_count: summary.formatsCount
+      formats_count: summary.formatsCount,
+      load_ms_bucket: loadMsBucket(elapsedMs)
     })
   } catch (error) {
     if (!isCurrent()) return
@@ -256,6 +279,7 @@ async function resolveMixedLink(
   usePlaylistStore.getState().setIsLoadingPlaylistInfo(true)
 
   let info: PlaylistInfoResponse | null = null
+  const listingStartedAt = performance.now()
 
   try {
     // main refuses a link with no scheme, and the box accepts one
@@ -263,6 +287,7 @@ async function resolveMixedLink(
   } catch (error) {
     console.error("Playlist info request failed:", error)
   }
+  const listingElapsedMs = performance.now() - listingStartedAt
 
   // a newer submit, or a Clear, happened while this was in flight. the store is
   // somebody else's now, and so is the screen this question would open over
@@ -282,7 +307,7 @@ async function resolveMixedLink(
   const listing = info
 
   if (remembered === "playlist") {
-    commitPlaylist(url, listing, reveal)
+    commitPlaylist(url, listing, reveal, listingElapsedMs)
     return
   }
 
@@ -331,7 +356,7 @@ async function resolveMixedLink(
       useMixedLinkStore.getState().remember(key, choice)
 
       if (choice === "playlist") {
-        commitPlaylist(url, listing, reveal)
+        commitPlaylist(url, listing, reveal, listingElapsedMs)
         return
       }
 
@@ -355,7 +380,8 @@ async function resolveMixedLink(
 function commitPlaylist(
   url: string,
   info: PlaylistInfoResponse,
-  reveal: () => void
+  reveal: () => void,
+  elapsedMs?: number
 ) {
   useYouTubeStore.getState().setVideoInfo(null)
   useYouTubeStore.getState().setUrl(url)
@@ -379,7 +405,8 @@ function commitPlaylist(
    */
   track("media_info_loaded", {
     platform: "youtube",
-    playlist_size: playlistSizeBucket(info)
+    playlist_size: playlistSizeBucket(info),
+    load_ms_bucket: loadMsBucket(elapsedMs)
   })
 }
 
@@ -399,10 +426,12 @@ function commitPlaylist(
  */
 async function loadPlaylist(url: string, token: number, reveal: () => void) {
   usePlaylistStore.getState().setIsLoadingPlaylistInfo(true)
+  const startedAt = performance.now()
 
   try {
     // main refuses a link with no scheme, and the box accepts one
     const info = await playlistApi.getPlaylistInfo(ensureHttpScheme(url))
+    const elapsedMs = performance.now() - startedAt
 
     // a newer submit, or a Clear, happened while this was in flight. it owns
     // the store now, and this answer is about a question nobody is asking
@@ -413,13 +442,15 @@ async function loadPlaylist(url: string, token: number, reveal: () => void) {
     // both halves of "what did I just paste", written together and only once
     // there is something to put in their place: a listing that failed must not
     // take the video the user was already looking at with it
-    commitPlaylist(url, info, reveal)
+    commitPlaylist(url, info, reveal, elapsedMs)
   } catch (error) {
     // a superseded lookup does not get to report its failure either: the user
     // has moved on, and the answer they are waiting for is somebody else's
     if (!usePlaylistStore.getState().isCurrentLookup(token)) {
       return
     }
+
+    trackSearchFailure("youtube", error)
 
     const category = error instanceof DownloadError ? error.category : undefined
 
@@ -463,13 +494,22 @@ async function loadPlaylist(url: string, token: number, reveal: () => void) {
  * weaker scrub here would only make the real one harder to reason about.
  */
 function trackSearchFailure(platform: Platform, error: unknown) {
+  const category =
+    (error instanceof DownloadError ? error.category : null) ?? "UNKNOWN_ERROR"
+  const diagnostic =
+    error instanceof DownloadError &&
+    error.details &&
+    (category === "UNKNOWN_ERROR" || category === "DOWNLOAD_FAILED")
+      ? error.details
+      : error instanceof Error
+        ? error.message
+        : null
+
   track("media_info_failed", {
     platform,
-    error_category:
-      (error instanceof DownloadError ? error.category : null) ??
-      "UNKNOWN_ERROR",
+    error_category: category,
     error_stage: "fetch_info",
-    error_message: error instanceof Error ? error.message : null
+    error_message: diagnostic
   })
 }
 

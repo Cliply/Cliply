@@ -128,7 +128,8 @@ beforeEach(() => {
     maxHeight: null,
     maxFps: null,
     mute: false,
-    compressTargetMb: 25,
+    compressTargetMb: null,
+    compressQuality: "balanced",
     audioFormat: "mp3",
     audioStreamIndex: null,
     gifPreset: "crisp"
@@ -169,7 +170,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-test("dock switches to formatter, opens source after selection, exposes all 4 modes, trims, exports, and supports drag-out", async () => {
+test("dock switches to formatter, opens source after selection, exposes all 4 modes, trims, exports, and supports drag-out", { timeout: 15000 }, async () => {
   vi.mocked(mediaApi.open)
     .mockResolvedValueOnce({ cancelled: true, source: null })
     .mockResolvedValueOnce({ cancelled: false, source })
@@ -184,7 +185,7 @@ test("dock switches to formatter, opens source after selection, exposes all 4 mo
     </MemoryRouter>
   )
 
-  fireEvent.click(screen.getByRole("link", { name: en["dock.formatter"] }))
+  fireEvent.click(screen.getByRole("tab", { name: en["dock.formatter"] }))
   await screen.findByRole("heading", { name: en["media.title"] })
 
   fireEvent.click(screen.getByRole("button", { name: en["media.open"] }))
@@ -195,6 +196,8 @@ test("dock switches to formatter, opens source after selection, exposes all 4 mo
   await waitFor(() => expect(useLocalMedia.getState().source?.sourceId).toBe(source.sourceId))
   expect(screen.getAllByText("synthetic.mp4").length).toBeGreaterThan(0)
   expect(screen.getByText(en["media.instantCopyBadge"])).toBeTruthy()
+  expect(screen.getByRole("link", { name: en["feedback.cta"] })).toBeTruthy()
+  expect(screen.getByRole("link", { name: en["feedback.donate"] })).toBeTruthy()
 
   // Update trim start & end and switch to Compress -> 10 MB
   const startInput = screen.getByLabelText(en["media.trimStart"]) as HTMLInputElement
@@ -202,9 +205,38 @@ test("dock switches to formatter, opens source after selection, exposes all 4 mo
   fireEvent.blur(startInput)
   expect(useLocalExport.getState().trim?.start).toBeCloseTo(2.0, 2)
 
+  // Default compress target is Balanced (null) before switching to 10 MB
+  expect(useLocalExport.getState().compressTargetMb).toBeNull()
   act(() => {
-    useLocalExport.setState({ tab: "compress", compressTargetMb: 10 })
+    useLocalExport.setState({ tab: "compress" })
   })
+  expect(
+    screen
+      .getByRole("radio", { name: new RegExp(en["media.sizeBalanced"]) })
+      .getAttribute("aria-checked")
+  ).toBe("true")
+  // 50.0 MB source auto-disables 50 mb target while keeping 10 mb & 25 mb enabled
+  expect(
+    (screen.getByRole("radio", { name: en["media.size50"] }) as HTMLButtonElement).disabled
+  ).toBe(true)
+  expect(
+    (screen.getByRole("radio", { name: en["media.size10"] }) as HTMLButtonElement).disabled
+  ).toBe(false)
+
+  // Auto quality tiers (light / balanced / max) switch cleanly and update live cap badge
+  fireEvent.click(screen.getByRole("radio", { name: new RegExp(en["media.qualityMax"]) }))
+  expect(useLocalExport.getState().compressQuality).toBe("max")
+  expect(useLocalExport.getState().compressTargetMb).toBeNull()
+  expect(screen.getByText(/auto 720p/)).toBeTruthy()
+
+  // Custom MB input supports arbitrary integer targets (e.g. 16 MB) and overrides auto quality tier
+  const customInput = screen.getByLabelText(en["media.customSizeLabel"]) as HTMLInputElement
+  fireEvent.change(customInput, { target: { value: "16" } })
+  fireEvent.blur(customInput)
+  expect(useLocalExport.getState().compressTargetMb).toBe(16)
+
+  fireEvent.click(screen.getByRole("radio", { name: en["media.size10"] }))
+  expect(useLocalExport.getState().compressTargetMb).toBe(10)
   fireEvent.click(screen.getByRole("button", { name: en["media.exportCtaCompress"] }))
   await waitFor(() => expect(mediaApi.exportNow).toHaveBeenCalledTimes(1))
   expect(mediaApi.exportNow).toHaveBeenCalledWith(
@@ -226,7 +258,7 @@ test("dock switches to formatter, opens source after selection, exposes all 4 mo
   act(() => useLocale.setState({ locale: "ru" }))
   expect(screen.getByRole("heading", { name: ru["media.title"] })).toBeTruthy()
   fireEvent.click(screen.getByRole("button", { name: ru["media.close"] }))
-  await screen.findByText(ru["media.dropCardTitle"])
+  await screen.findByText(ru["media.dropLabel"])
   expect(mediaApi.releasePreview).toHaveBeenCalledWith(grant.previewId)
 })
 
@@ -442,7 +474,7 @@ test("FileDropPhysics dropzone, DynamicIsland floating status, and 1-click downl
       }
     })
   })
-  fireEvent.click(screen.getByRole("link", { name: en["media.back"] }))
+  fireEvent.click(screen.getByRole("tab", { name: en["dock.downloader"] }))
   const island = await screen.findByText(/64%/)
   expect(island).toBeTruthy()
   expect(document.getElementById("cliply-local-export-island")).toBeTruthy()

@@ -173,7 +173,7 @@ export function DownloadsPanel() {
                 spelling `ReportIssueDialog` gives the headings over its fields.
                 smaller and quieter than the heading this used to be, which is
                 what the second pass asked for */}
-            <h2 className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
+            <h2 className="text-xs font-medium tracking-wide text-slate-500 dark:text-slate-400">
               {t("downloads.title")}
             </h2>
 

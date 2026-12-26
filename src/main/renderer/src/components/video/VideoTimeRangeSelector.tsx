@@ -87,7 +87,7 @@ export function VideoTimeRangeSelector({
             </label>
             <input
               type="text"
-              placeholder="MM:SS or HH:MM:SS"
+              placeholder="mm:ss or hh:mm:ss"
               value={startTimeInput}
               onChange={(e) => handleStartTimeChange(e.target.value)}
               className={cn(
@@ -112,7 +112,7 @@ export function VideoTimeRangeSelector({
             </label>
             <input
               type="text"
-              placeholder="MM:SS or HH:MM:SS"
+              placeholder="mm:ss or hh:mm:ss"
               value={endTimeInput}
               onChange={(e) => handleEndTimeChange(e.target.value)}
               className={cn(

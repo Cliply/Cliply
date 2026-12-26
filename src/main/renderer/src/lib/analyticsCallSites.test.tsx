@@ -12,7 +12,7 @@
 // there.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, render, renderHook, screen } from "@testing-library/react"
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react"
 import type { ReactNode } from "react"
 import { beforeEach, describe, expect, test, vi } from "vitest"
 
@@ -504,6 +504,43 @@ describe("the bags the call sites build", () => {
      */
     mocks.getPlaylistInfo.mockResolvedValueOnce(listingOf(30))
     await search("youtube", "https://www.youtube.com/playlist?list=PL456")
+
+    // a pure playlist lookup failure reports media_info_failed
+    mocks.getPlaylistInfo.mockRejectedValueOnce(
+      new DownloadError("YouTube asked us to confirm you're not a bot.", {
+        message: "YouTube asked us to confirm you're not a bot.",
+        category: "BOT_DETECTION"
+      })
+    )
+    await search("youtube", "https://www.youtube.com/playlist?list=PL789")
+
+    // an unclassified lookup failure forwards error.details so main can scrub and diagnose it
+    mocks.getVideoInfo.mockRejectedValueOnce(
+      new DownloadError("Download failed.", {
+        message: "Download failed.",
+        category: "UNKNOWN_ERROR",
+        details: "ERROR: [youtube] dQw4w9WgXcQ: Novel player extraction failure"
+      })
+    )
+    await search("youtube", "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+
+    // submitting an unsupported website url records aggregate demand without sending the url
+    const unsupportedView = render(<SearchCard platform="youtube" />)
+    const input = unsupportedView.container.querySelector("input")!
+    await act(async () => {
+      fireEvent.change(input, { target: { value: "https://vimeo.com/123456789" } })
+      fireEvent.submit(unsupportedView.container.querySelector("form")!)
+    })
+    // duplicate submit of the exact same unsupported url does not double-count,
+    // and non-url text or wrong-tab supported urls are ignored
+    await act(async () => {
+      fireEvent.submit(unsupportedView.container.querySelector("form")!)
+      fireEvent.change(input, { target: { value: "not a url" } })
+      fireEvent.submit(unsupportedView.container.querySelector("form")!)
+      fireEvent.change(input, { target: { value: "https://www.tiktok.com/@someone/video/12345" } })
+      fireEvent.submit(unsupportedView.container.querySelector("form")!)
+    })
+    unsupportedView.unmount()
 
     /**
      * ...and an ambiguous link answered the other way. a different link from the

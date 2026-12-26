@@ -92,7 +92,7 @@ test.each(["cancel", "quit"])("%s during the delay prevents another process", as
   expect(jest.getTimerCount()).toBe(0)
   await jest.advanceTimersByTimeAsync(2000)
   expect(createHandle).toHaveBeenCalledTimes(1)
-  expect(tracked).toEqual(["download_cancelled"])
+  expect(tracked).toEqual(action === "quit" ? [] : ["download_cancelled"])
 })
 
 test("a cancel racing the failure does not even schedule a retry", async () => {

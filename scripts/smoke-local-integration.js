@@ -155,7 +155,7 @@ async function runUI({ window, service, userData, app }) {
   })
   for (let i = 0; i < 100 && service.exports.job.state !== "running"; i++) await delay(20)
   assert.equal(service.exports.job.state, "running")
-  await click("Back to downloader")
+  await click("Download")
   await wait("document.querySelector('aside')?.textContent.includes('Stop')")
   await click("Stop")
   await wait("document.querySelector('aside')?.textContent.includes('Export cancelled')")

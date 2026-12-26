@@ -982,6 +982,55 @@ describe("download_failed", () => {
 
     expect(captured[0].properties.progress_at_failure).toBe(88)
   })
+
+  it("propagates the engine's stage and scrubbed error.details on opaque failures", async () => {
+    const { handlers, captured } = createHandlers()
+
+    const opaque = engineError(ERROR_CODES.DOWNLOAD_FAILED, "Download failed.")
+    opaque.details = "ERROR: [youtube] dQw4w9WgXcQ: Something novel broke inside extractor"
+    opaque.stage = ERROR_STAGES.POSTPROCESS
+
+    await runDownload(handlers, { ...VIDEO, progress: 98 }, (handle) =>
+      handle.reject(opaque)
+    )
+
+    expect(captured[0].properties).toMatchObject({
+      error_category: ERROR_CATEGORIES.DOWNLOAD_FAILED,
+      error_stage: ERROR_STAGES.POSTPROCESS,
+      error_message:
+        "ERROR: [youtube] dQw4w9WgXcQ: Something novel broke inside extractor",
+      progress_at_failure: 98
+    })
+  })
+
+  it("emits download_failed on synchronous pre-start ipc refusals", async () => {
+    const { handlers, captured } = createHandlers()
+    const perm = new Error("Can't write to the download folder.")
+    perm.code = ERROR_CODES.PERMISSION_ERROR
+    handlers.settings.ensureDownloadPath.mockRejectedValueOnce(perm)
+
+    const response = await handlers.handleDownloadCombined(null, {
+      url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      platform: "youtube",
+      download_id: "download_prestart",
+      height: 1080,
+      container: "mp4"
+    })
+
+    expect(response.success).toBe(false)
+    expect(captured).toHaveLength(1)
+    expect(captured[0]).toMatchObject({
+      event: "download_failed",
+      properties: {
+        platform: "youtube",
+        media_type: "video",
+        quality: "1080p",
+        error_category: ERROR_CATEGORIES.PERMISSION_ERROR,
+        error_stage: ERROR_STAGES.FILESYSTEM,
+        progress_at_failure: 0
+      }
+    })
+  })
 })
 
 describe("download_cancelled", () => {
@@ -1047,6 +1096,18 @@ describe("download_cancelled", () => {
     })
 
     expect(captured.map((entry) => entry.event)).toEqual(["download_cancelled"])
+  })
+
+  it("does not emit download_cancelled when frozen during app shutdown", async () => {
+    const { handlers, captured } = createHandlers()
+
+    await runDownload(handlers, { ...VIDEO, progress: 50 }, (handle) => {
+      handlers.runner.freeze()
+      handlers.runner.cancelAll()
+      handle.reject(engineError(ERROR_CODES.CANCELLED, "Download cancelled."))
+    })
+
+    expect(captured).toHaveLength(0)
   })
 })
 
@@ -1757,6 +1818,26 @@ describe("the download payloads survive the real validator", () => {
     // still a usable failure, which is the whole reason free text is sent
     expect(text).toContain("no such file or directory")
     expect(message.properties.error_category).toBe(ERROR_CATEGORIES.PATH_ERROR)
+  })
+
+  it("scrubs bare youtube ids from error.details on opaque download failures", async () => {
+    const { handlers, captured } = createHandlers()
+
+    const opaque = engineError(ERROR_CODES.DOWNLOAD_FAILED, "Download failed.")
+    opaque.details = "ERROR: [youtube] dQw4w9WgXcQ: Novel upstream format error"
+    opaque.stage = ERROR_STAGES.POSTPROCESS
+
+    await runDownload(handlers, { ...VIDEO, progress: 99 }, (handle) =>
+      handle.reject(opaque)
+    )
+
+    const [message] = await replay(captured)
+    expect(message.properties.error_stage).toBe(ERROR_STAGES.POSTPROCESS)
+    expect(message.properties.error_message).toBe(
+      "ERROR: [youtube] Novel upstream format error"
+    )
+    expect(JSON.stringify(message)).not.toContain("dQw4w9WgXcQ")
+    expect(warn).not.toHaveBeenCalled()
   })
 
   it("sends a cancel whole", async () => {

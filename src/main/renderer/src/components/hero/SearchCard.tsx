@@ -9,7 +9,7 @@ interface SearchCardProps {
 }
 
 export function SearchCard({ platform }: SearchCardProps) {
-  const { form, isLoading, onSubmit } = useMediaSearch(platform)
+  const { form, isLoading, onSubmit, onInvalid } = useMediaSearch(platform)
 
   return (
     <motion.div
@@ -18,7 +18,7 @@ export function SearchCard({ platform }: SearchCardProps) {
       transition={{ duration: 0.5 }}
       className="w-full max-w-4xl mx-auto px-4"
     >
-      <form onSubmit={form.handleSubmit(onSubmit)} className="w-full">
+      <form onSubmit={form.handleSubmit(onSubmit, onInvalid)} className="w-full">
         <URLInput
           form={form}
           onFocusChange={() => {}}

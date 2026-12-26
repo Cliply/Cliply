@@ -43,6 +43,7 @@ const {
   ERROR_CATEGORIES,
   ERROR_STAGES
 } = require("../src/main/utils/error-taxonomy")
+const { MEDIA_ERROR_CODES } = require("../src/main/services/local-media/errors")
 // required for real, which is the whole point: these two tables are what the
 // sanitizer must not cost us, and a mocked engine would hand back an empty one
 const {
@@ -318,10 +319,76 @@ describe("nothing personal survives any declared property", () => {
     expect(logged).not.toContain("capture failed")
   })
 
+  const HOSTILE_EXTRACTOR_LINES = [
+    {
+      name: "a youtube extractor line carrying a bare video id",
+      value:
+        "ERROR: [youtube] dQw4w9WgXcQ: Requested format is not available. Use --list-formats for a list of available formats",
+      secrets: ["dQw4w9WgXcQ"],
+      expected:
+        "ERROR: [youtube] Requested format is not available. Use --list-formats for a list of available formats"
+    },
+    {
+      name: "a youtube:tab extractor line carrying a playlist id",
+      value:
+        "ERROR: [youtube:tab] PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf: YouTube said: The playlist does not exist.",
+      secrets: ["PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf"],
+      expected:
+        "ERROR: [youtube-tab] YouTube said: The playlist does not exist."
+    },
+    {
+      name: "a youtube:tab extractor line carrying a channel handle",
+      value:
+        "ERROR: [youtube:tab] @secretcreator: Unable to download API page: HTTP Error 404: Not Found",
+      secrets: ["secretcreator", "@secretcreator"],
+      expected:
+        "ERROR: [youtube-tab] Unable to download API page: HTTP Error 404: Not Found"
+    },
+    {
+      name: "a tiktok extractor line carrying a numeric post id",
+      value:
+        "ERROR: [tiktok] 7345678901234567890: Your IP address is blocked from accessing this post",
+      secrets: ["7345678901234567890"],
+      expected:
+        "ERROR: [tiktok] Your IP address is blocked from accessing this post"
+    },
+    {
+      name: "an instagram extractor line carrying a shortcode",
+      value:
+        "ERROR: [Instagram] C4aBcDeFgHi: Requested content is not available, rate-limit reached or login required",
+      secrets: ["C4aBcDeFgHi"],
+      expected:
+        "ERROR: [Instagram] Requested content is not available, rate-limit reached or login required"
+    },
+    {
+      name: "a generic extractor line carrying an unquoted spaced slug",
+      value:
+        "ERROR: [generic] My Secret Video: Unable to download webpage: HTTP Error 404: Not Found",
+      secrets: ["My Secret Video", "Secret"],
+      expected:
+        "ERROR: [generic] Unable to download webpage: HTTP Error 404: Not Found"
+    }
+  ]
+
+  it("strips yt-dlp extractor media and playlist ids while keeping the diagnosis", async () => {
+    for (const { value, secrets, expected } of HOSTILE_EXTRACTOR_LINES) {
+      const scrubbed = await captureText(value)
+      expect(scrubbed).toBe(expected)
+      for (const secret of secrets) {
+        expect(scrubbed).not.toContain(secret)
+      }
+    }
+
+    // and an extractor line with no id slot keeps its entire message
+    expect(
+      await captureText("ERROR: [youtube] Sign in to confirm you're not a bot")
+    ).toBe("ERROR: [youtube] Sign in to confirm you're not a bot")
+  })
+
+  // the liveness check the two above lean on. if redactLogLine or
+  // describeError were mocked away by a future change to this file's imports,
+  // this is the assertion that goes red instead of the suite going quiet
   it("is driving the real sanitizer, not a mock that happens to say nothing", async () => {
-    // the liveness check the two above lean on. if redactLogLine or
-    // describeError were mocked away by a future change to this file's imports,
-    // this is the assertion that goes red instead of the suite going quiet
     const { analytics, sent } = await ready()
 
     analytics.capture("download_failed", {
@@ -665,20 +732,27 @@ describe("the vocabularies that widen without this module being touched", () => 
 
     const values = [
       ...Object.values(ERROR_CATEGORIES).map((value) => ({
+        event: "download_failed",
         key: "error_category",
         value
       })),
       ...Object.values(ERROR_STAGES).map((value) => ({
+        event: "download_failed",
         key: "error_stage",
+        value
+      })),
+      ...Object.values(MEDIA_ERROR_CODES).map((value) => ({
+        event: "local_export_failed",
+        key: "local_error_code",
         value
       }))
     ]
 
     expect(values.length).toBeGreaterThan(0)
 
-    for (const { key, value } of values) {
+    for (const { event, key, value } of values) {
       const before = sent.length
-      analytics.capture("download_failed", { [key]: value })
+      analytics.capture(event, { [key]: value })
       expect(sent.length).toBe(before + 1)
 
       const message = sent[sent.length - 1]

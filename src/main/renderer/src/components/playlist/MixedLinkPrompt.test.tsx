@@ -52,7 +52,7 @@ describe("what it asks", () => {
     expect(
       screen.getByText("Short talks to watch during your coffee break")
     ).toBeTruthy()
-    expect(playlistButton().textContent).toContain("All 11 videos")
+    expect(playlistButton().textContent).toContain("all 11 videos")
   })
 
   test("offers the video Cliply has always taken out of such a link", () => {
@@ -77,10 +77,10 @@ describe("what it asks", () => {
       name: /first 100 videos/i
     }).textContent
 
-    expect(label).toContain("The first 100 videos")
-    expect(label).not.toContain("All")
+    expect(label).toContain("the first 100 videos")
+    expect(label).not.toContain("all")
     expect(screen.getByRole("dialog").textContent).toContain(
-      "Showing the first 100 of 5,283 videos"
+      "showing the first 100 of 5,283 videos"
     )
   })
 

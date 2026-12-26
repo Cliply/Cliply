@@ -249,6 +249,97 @@ function speedBucket(bytes, elapsedMs) {
   return ">30 MBps"
 }
 
+const MIB = 1024 * 1024
+
+function durationBucket(seconds) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return null
+  if (seconds < 60) return "<1 min"
+  if (seconds < 300) return "1-5 min"
+  if (seconds < 1200) return "5-20 min"
+  if (seconds < 3600) return "20-60 min"
+  return ">60 min"
+}
+
+function fileSizeBucket(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return null
+  if (bytes < 5 * MIB) return "<5 MB"
+  if (bytes < 25 * MIB) return "5-25 MB"
+  if (bytes < 100 * MIB) return "25-100 MB"
+  if (bytes < 500 * MIB) return "100-500 MB"
+  if (bytes < 2048 * MIB) return "500 MB-2 GB"
+  return ">2 GB"
+}
+
+function savingsBucket(sourceBytes, outputBytes) {
+  if (
+    !Number.isFinite(sourceBytes) ||
+    sourceBytes <= 0 ||
+    !Number.isFinite(outputBytes) ||
+    outputBytes <= 0
+  ) {
+    return null
+  }
+  if (outputBytes > sourceBytes) return "larger"
+  const ratio = (sourceBytes - outputBytes) / sourceBytes
+  if (ratio < 0.1) return "0-10%"
+  if (ratio < 0.3) return "10-30%"
+  if (ratio < 0.6) return "30-60%"
+  if (ratio < 0.8) return "60-80%"
+  return ">80%"
+}
+
+function localOperationLabel(operation) {
+  if (operation === "extractAudio") return "extract_audio"
+  if (
+    operation === "convert" ||
+    operation === "compress" ||
+    operation === "audio" ||
+    operation === "gif"
+  ) {
+    return operation
+  }
+  return undefined
+}
+
+const STANDARD_TARGET_MB = new Set([10, 25, 50, 100])
+const COMPRESS_QUALITY_TIERS = new Set(["light", "balanced", "max"])
+
+function formatTargetMbVocabulary(targetMb, quality) {
+  if (targetMb == null) {
+    return COMPRESS_QUALITY_TIERS.has(quality) ? quality : "balanced"
+  }
+  if (STANDARD_TARGET_MB.has(targetMb)) return `${targetMb}mb`
+  if (Number.isFinite(targetMb) && targetMb > 0) return "custom_mb"
+  return undefined
+}
+
+function localPresetLabel(profile) {
+  if (!profile) return undefined
+  if (profile.operation === "compress") {
+    return formatTargetMbVocabulary(profile.targetMb, profile.quality)
+  }
+  return profile.preset || profile.format || undefined
+}
+
+function localTargetMbLabel(profile) {
+  if (!profile || profile.operation !== "compress") return undefined
+  return formatTargetMbVocabulary(profile.targetMb, profile.quality)
+}
+
+function localEncoderMode(mode) {
+  if (mode === "smart-audio") return "smart_audio"
+  if (mode === "two-pass") return "two_pass"
+  if (
+    mode === "copy" ||
+    mode === "hardware" ||
+    mode === "software" ||
+    mode === "palette"
+  ) {
+    return mode
+  }
+  return undefined
+}
+
 // check first launch
 function isFirstLaunch() {
   const userDataPath = path.join(os.homedir(), ".cliply")
@@ -295,6 +386,13 @@ module.exports = {
   audioFormat,
   elapsedBucket,
   speedBucket,
+  durationBucket,
+  fileSizeBucket,
+  savingsBucket,
+  localOperationLabel,
+  localPresetLabel,
+  localTargetMbLabel,
+  localEncoderMode,
   isFirstLaunch,
   getAppVersion
 }

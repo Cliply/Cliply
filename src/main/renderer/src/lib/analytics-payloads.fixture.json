@@ -4,12 +4,22 @@
     { "event": "url_submitted", "properties": { "platform": "youtube", "url_kind": "video" } },
     {
       "event": "media_info_loaded",
-      "properties": { "platform": "youtube", "duration_bucket": "1-5 min", "formats_count": 6 }
+      "properties": {
+        "platform": "youtube",
+        "duration_bucket": "1-5 min",
+        "formats_count": 6,
+        "load_ms_bucket": "<1s"
+      }
     },
     { "event": "url_submitted", "properties": { "platform": "youtube", "url_kind": "shorts" } },
     {
       "event": "media_info_loaded",
-      "properties": { "platform": "youtube", "duration_bucket": "<1 min", "formats_count": 2 }
+      "properties": {
+        "platform": "youtube",
+        "duration_bucket": "<1 min",
+        "formats_count": 2,
+        "load_ms_bucket": "<1s"
+      }
     },
     { "event": "url_submitted", "properties": { "platform": "youtube", "url_kind": "playlist" } },
     {
@@ -18,17 +28,32 @@
     },
     {
       "event": "media_info_loaded",
-      "properties": { "platform": "youtube", "duration_bucket": "5-20 min", "formats_count": 4 }
+      "properties": {
+        "platform": "youtube",
+        "duration_bucket": "5-20 min",
+        "formats_count": 4,
+        "load_ms_bucket": "<1s"
+      }
     },
     { "event": "url_submitted", "properties": { "platform": "youtube", "url_kind": "short-link" } },
     {
       "event": "media_info_loaded",
-      "properties": { "platform": "youtube", "duration_bucket": "20-60 min", "formats_count": 1 }
+      "properties": {
+        "platform": "youtube",
+        "duration_bucket": "20-60 min",
+        "formats_count": 1,
+        "load_ms_bucket": "<1s"
+      }
     },
     { "event": "url_submitted", "properties": { "platform": "youtube", "url_kind": "embed" } },
     {
       "event": "media_info_loaded",
-      "properties": { "platform": "youtube", "duration_bucket": ">60 min", "formats_count": 3 }
+      "properties": {
+        "platform": "youtube",
+        "duration_bucket": ">60 min",
+        "formats_count": 3,
+        "load_ms_bucket": "<1s"
+      }
     },
     { "event": "url_submitted", "properties": { "platform": "youtube", "url_kind": "video" } },
     {
@@ -53,19 +78,34 @@
     { "event": "url_submitted", "properties": { "platform": "pinterest", "url_kind": "short-link" } },
     {
       "event": "media_info_loaded",
-      "properties": { "platform": "pinterest", "duration_bucket": "<1 min" }
+      "properties": {
+        "platform": "pinterest",
+        "duration_bucket": "<1 min",
+        "load_ms_bucket": "<1s"
+      }
     },
     { "event": "url_submitted", "properties": { "platform": "pinterest", "url_kind": "video" } },
-    { "event": "media_info_loaded", "properties": { "platform": "pinterest" } },
+    {
+      "event": "media_info_loaded",
+      "properties": { "platform": "pinterest", "load_ms_bucket": "<1s" }
+    },
     { "event": "url_submitted", "properties": { "platform": "tiktok", "url_kind": "video" } },
     {
       "event": "media_info_loaded",
-      "properties": { "platform": "tiktok", "duration_bucket": "<1 min" }
+      "properties": {
+        "platform": "tiktok",
+        "duration_bucket": "<1 min",
+        "load_ms_bucket": "<1s"
+      }
     },
     { "event": "url_submitted", "properties": { "platform": "tiktok", "url_kind": "short-link" } },
     {
       "event": "media_info_loaded",
-      "properties": { "platform": "tiktok", "duration_bucket": "<1 min" }
+      "properties": {
+        "platform": "tiktok",
+        "duration_bucket": "<1 min",
+        "load_ms_bucket": "<1s"
+      }
     },
     { "event": "url_submitted", "properties": { "platform": "tiktok", "url_kind": "video" } },
     {
@@ -80,8 +120,33 @@
     { "event": "url_submitted", "properties": { "platform": "youtube", "url_kind": "playlist" } },
     {
       "event": "media_info_loaded",
-      "properties": { "platform": "youtube", "playlist_size": "26-100 vids" }
+      "properties": {
+        "platform": "youtube",
+        "playlist_size": "26-100 vids",
+        "load_ms_bucket": "<1s"
+      }
     },
+    { "event": "url_submitted", "properties": { "platform": "youtube", "url_kind": "playlist" } },
+    {
+      "event": "media_info_failed",
+      "properties": {
+        "platform": "youtube",
+        "error_category": "BOT_DETECTION",
+        "error_stage": "fetch_info",
+        "error_message": "YouTube asked us to confirm you're not a bot."
+      }
+    },
+    { "event": "url_submitted", "properties": { "platform": "youtube", "url_kind": "video" } },
+    {
+      "event": "media_info_failed",
+      "properties": {
+        "platform": "youtube",
+        "error_category": "UNKNOWN_ERROR",
+        "error_stage": "fetch_info",
+        "error_message": "ERROR: [youtube] dQw4w9WgXcQ: Novel player extraction failure"
+      }
+    },
+    { "event": "url_submitted", "properties": { "platform": "unsupported", "url_kind": "video" } },
     { "event": "url_submitted", "properties": { "platform": "youtube", "url_kind": "playlist" } },
     {
       "event": "playlist_prompt_answered",
@@ -89,7 +154,11 @@
     },
     {
       "event": "media_info_loaded",
-      "properties": { "platform": "youtube", "playlist_size": ">100 vids" }
+      "properties": {
+        "platform": "youtube",
+        "playlist_size": ">100 vids",
+        "load_ms_bucket": "<1s"
+      }
     },
     {
       "event": "download_started",

@@ -7,6 +7,7 @@ import {
 } from "@/components/video"
 import { useDownloadPath } from "@/lib/hooks/useDownloadPath"
 import { useT } from "@/lib/i18n"
+import { useAppStore } from "@/lib/stores/store"
 import { useYouTubeStore } from "@/lib/stores/youtubeStore"
 import { motion } from "framer-motion"
 
@@ -21,7 +22,12 @@ export function VideoLayout() {
 
   return (
     <div className="min-h-screen xl:h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-100 dark:from-slate-900 dark:via-slate-800 dark:to-slate-900 flex flex-col xl:overflow-hidden">
-      <MediaHeader onReset={() => useYouTubeStore.getState().reset()} />
+      <MediaHeader
+        onReset={() => {
+          useYouTubeStore.getState().reset()
+          useAppStore.getState().setShowMediaDetails(false)
+        }}
+      />
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col xl:flex-row xl:overflow-hidden">
@@ -76,7 +82,7 @@ export function VideoLayout() {
         <div className="w-full xl:w-1/3 border-t xl:border-t-0 xl:border-l border-slate-200/50 dark:border-slate-700/50 flex flex-col xl:overflow-hidden">
           <div className="flex-1 xl:overflow-y-auto">
             <div className="p-4 pb-20 lg:p-6 lg:pb-20 space-y-4 lg:space-y-6">
-              {/* Feedback Card - Help us improve / Request features */}
+              {/* Slim community & support card at the top */}
               <FeedbackCard />
 
               {/* Unified Download Card - Replaces both video and audio download cards */}

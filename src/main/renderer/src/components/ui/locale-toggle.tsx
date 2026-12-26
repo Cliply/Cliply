@@ -13,7 +13,7 @@ const MONO =
  *
  * it wears the same chrome as ModeToggle because the two sit side by side.
  */
-export function LocaleToggle() {
+export function LocaleToggle({ className }: { className?: string } = {}) {
   const { locale, setLocale } = useLocale()
 
   const label = (code: Locale) => (
@@ -42,13 +42,14 @@ export function LocaleToggle() {
       animate={{ opacity: 1, scale: 1 }}
       transition={{ duration: 0.2 }}
       className={cn(
-        "h-11 px-3.5 rounded-xl flex items-center gap-2 border",
+        "h-11 px-3.5 rounded-xl flex items-center justify-center gap-2.5 border",
         // Dark mode styles
         "dark:bg-slate-800/60 dark:border-slate-700/50",
         // Light mode styles
         "bg-white/80 border-slate-300/50",
         // Common styles
-        "backdrop-blur-sm shadow-lg"
+        "backdrop-blur-sm shadow-lg",
+        className
       )}
       style={{ fontFamily: MONO }}
     >

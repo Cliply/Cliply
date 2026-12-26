@@ -1,6 +1,6 @@
 # privacy
 
-_last updated: august 23, 2026_
+_last updated: december 26, 2026_
 
 hey. quick note on what cliply does (and doesn't) know about you.
 
@@ -10,7 +10,8 @@ cliply started as a weekend project. it's free, open source, and we built it bec
 
 - no logins. no accounts. no email. no ads.
 - we don't see the urls you paste, and no event has a field for a video title or a filename.
-- your downloads go **directly** from the source (youtube, pinterest, tiktok) to your disk. nothing passes through our servers. we don't even run one.
+- your downloads go **directly** from the source (youtube, pinterest, tiktok, instagram) to your disk. nothing passes through our servers. we don't even run one.
+- local media formatting, compression, trimming, audio extraction, and gif creation run **100% locally** on your machine using bundled ffmpeg and ffprobe.
 - we do send a small amount of usage data, so we can spot bugs and keep the app working. one click turns it off. details below.
 
 ## how the sending works
@@ -28,6 +29,7 @@ that's what makes the list below a complete list rather than a summary of one. a
 - your operating system, its version, and your cpu type (`darwin`, `25.5.0`, `arm64`)
 - your system language (`en-GB`)
 - the version of yt-dlp the app is running
+- whether the local javascript runtime (`deno_present`) and youtube proof-of-origin helper (`pot_provider`) are installed on the machine, as yes/no flags
 - whether the event came from a released build or from a developer's own machine — the literal word `production` or `development`, and nothing else. it's there so our own test runs don't get counted as yours
 - **country, region and city, worked out from your ip address.** the app never sends the address itself — posthog reads it off the connection, resolves the location, and the project is configured to discard the address rather than store it.
 
@@ -37,6 +39,7 @@ that's what makes the list below a complete list rather than a summary of one. a
 
 - whether this was the very first launch
 - which app version you were on before, if you've run it before
+- whether your cookie jar currently holds a signed-in youtube session (`cookies_signed_in`, yes/no)
 
 **you pasted a link** (`url_submitted`)
 
@@ -46,8 +49,10 @@ that's what makes the list below a complete list rather than a summary of one. a
 **the app looked the media up** (`media_info_loaded`, `media_info_failed`)
 
 - which site
+- roughly how long the lookup took, as a range (`<1s`, `1-3s`, `3-8s`, `8-20s`, `>20s`)
 - roughly how long the video is, as a range (`1-5 min`)
 - how many formats were on offer, as a count
+- for youtube: whether a signed-in cookie jar was attached (`used_cookies`, yes/no), so we can measure whether cookies reduce youtube bot refusals
 - for a playlist: roughly how many videos are in it, as a range (`6-25 vids`). never its title, never its id, never a single one of its videos
 - if it failed: what kind of error it was, which step it happened at, and the error text — see [the one free-text field](#the-one-free-text-field)
 
@@ -68,6 +73,7 @@ closing the question without answering sends nothing at all.
 - video or audio, and for audio which mode (`mp3`, `m4a`, `original`)
 - the quality you picked (`1080p`, `128kbps`, `best_available`)
 - whether you trimmed it
+- for youtube, on finish or failure: whether a signed-in cookie jar was attached (`used_cookies`, yes/no)
 - on finish: the file size in mb, roughly how long it took and roughly how fast it ran — the last two as ranges, never exact times
 - on failure or cancel: how far it had got, as a percentage
 - on failure: what kind of error, which step, and the error text — see below
@@ -85,9 +91,24 @@ the size of the playlist itself is the one figure that is rounded into a range r
 - a short reason code for what it did or didn't do — `busy`, `up-to-date`, `checksum-mismatch`, and about twenty others
 - if an update failed: the error text — see below
 
+**the app checked for its own updates** (`app_update_available`, `app_update_downloaded`, `app_update_failed`, `app_update_action`)
+
+- the version number on offer (`to_version`), how that platform receives updates (`auto`, `manual_mac`, or `manual_deb`), and what triggered the check (`startup`, `periodic`, or `manual`)
+- if a check or download failed: which step failed (`check`, `download`, `install`) and a fixed error code (`network`, `checksum`, `permission`, `signature`, or `unknown`). **no urls, paths, or free-text error messages.**
+- if you interacted with the update prompt: which button you clicked (`install_now`, `manual_download`, `release_notes`, or `dismiss`)
+
 **you imported cookies** (`cookies_imported`)
 
 - whether the import worked, whether the file turned out to have youtube cookies in it, and whether those cookies sign you in
+
+**you used the local media formatter** (`local_media_opened`, `local_media_open_failed`, `local_export_started`, `local_export_completed`, `local_export_failed`, `local_export_cancelled`, `local_export_output_action`)
+
+- how the file entered the formatter (`picker`, `drop`, or `download_bridge`), whether it was `video` or `audio`, and coarse ranges for duration (`1-5 min`) and file size (`25-100 MB`)
+- if opening failed: a fixed error code (`PROBE_FAILED`, `SOURCE_INVALID`, etc.) and nothing else
+- when you export: which tool and preset you picked (`convert`, `compress`, `audio`, `extract_audio`, `gif`; presets like `mp4`, `hevc`, `10mb`, `25mb`, `mp3`, `crisp`), the encoder strategy (`copy`, `hardware`, `software`, `two_pass`, `palette`), and yes/no flags for trimming, muting, and whether a hardware encode fell back to software
+- on finish: coarse size ranges before and after, a compression savings range (`30-60%`), and how long the export took as a range (`5-15s`)
+- on failure or cancel: how far it got as a percentage, an elapsed range, and (on failure) a fixed error code (`GIF_TOO_LONG`, `OUTPUT_SPACE`, `EXPORT_FAILED`, etc.). **none of the local formatter events carry `error_message`, filenames, or file paths.**
+- after export: whether you revealed the output in your folder (`reveal`) or dragged it straight into another app (`drag_out`)
 
 **the app asked you for a coffee** (`support_prompt_shown`, `support_prompt_clicked`)
 
@@ -102,6 +123,7 @@ three of those events can carry `error_message`: the raw text from yt-dlp, ffmpe
 it's the only thing the app sends that isn't a number, a yes/no or a value from a fixed list, so it's treated as suspect. before it can leave your machine it is stripped of:
 
 - urls, of any scheme
+- yt-dlp media, playlist and channel identifiers (`[youtube] <id>:`)
 - file paths — your home folder, windows drive letters, network shares
 - filenames, including ones written in non-latin scripts
 - email addresses

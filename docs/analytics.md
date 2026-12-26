@@ -81,14 +81,19 @@ data-quality cost, taken deliberately in the fail-closed direction, and it is
 asserted in the pii guard so it stays visible. don't try to read cookie counts out of
 error text.
 
+when an engine run fails in a generic bucket (`DOWNLOAD_FAILED`, `UNKNOWN_ERROR`, or
+`FFMPEG_ERROR`), main and the lookup hook forward `error.details` (the actual yt-dlp
+or ffmpeg `ERROR:` line) rather than the static UI sentence `"Download failed."`.
+`redact.js` strips yt-dlp's leading `[extractor] <id>:` prefix alongside urls, paths,
+filenames and quoted spans so bare video and playlist ids never leave the machine.
+
 ## declared but never sent
 
-two properties are on the allow-list and no caller populates them. they are not
-broken; nothing produces a value for them yet.
+one property is on the allow-list and no caller populates it yet (`load_ms_bucket` on
+`media_info_loaded` is now populated by `useMediaSearch.ts`).
 
 | property | event | why it's empty |
 | --- | --- | --- |
-| `load_ms_bucket` | `media_info_loaded` | the renderer sends `duration_bucket` and `formats_count` and does not time the lookup |
 | `elapsed_bucket` | `engine_seeded` | `index.js` sends `reason` and `engine_version` only |
 
 if a chart on either of these is flat, that is why. removing them from
@@ -103,9 +108,22 @@ if a chart on either of these is flat, that is why. removing them from
   should roughly account for it. a shortfall is a lookup that was still running when
   the app quit.
 - `download_started` is raised by the renderer, `download_completed` / `_failed` /
-  `_cancelled` by the main process through the runner. a quit mid-download produces a
-  `download_started` with no terminal event — the app flushes at quit, but only for
-  events that were already captured.
+  `_cancelled` by the main process through the runner (or synchronously by
+  `trackPreStartFailure` in `ipc-handlers.js` if the request is refused before
+  the runner starts). a quit mid-download suppresses `download_cancelled` via
+  `runner.freeze()`, so quits leave `download_started` with no terminal event rather
+  than inflating user cancellation counts.
+- `local_media_opened` → `local_export_started` → `local_export_completed` /
+  `local_export_failed` / `local_export_cancelled` → `local_export_output_action` is
+  emitted **entirely in the main process** using closed vocabularies and bucketed
+  measurements (zero filenames, paths, or free-text fields). cancelling the OS Open
+  or Save file dialog emits nothing; quitting mid-export suppresses
+  `local_export_cancelled` via `LocalExport.freeze()`.
+- `app_update_available` → `app_update_downloaded` / `app_update_failed` →
+  `app_update_action` tracks desktop app release adoption across self-updating builds
+  (`update_delivery: "auto"` on Windows NSIS and Linux AppImage) and manual-download
+  builds (`manual_mac` `.dmg` and `manual_deb` `.deb`). missing release feeds (`404`
+  while CI is still uploading assets) are treated as up-to-date rather than failures.
 - `platform` is normalized rather than dropped: an unrecognised site arrives as
   `unsupported`, so the event still counts rather than vanishing. read that bucket as
   *how often* people try a site we do not support — it cannot tell you *which* sites

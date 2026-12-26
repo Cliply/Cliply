@@ -738,12 +738,14 @@ class DownloadRunner {
       ...tally
     })
 
-    this.track("download_cancelled", {
-      type: entry && entry.type,
-      platform: entry && entry.platform,
-      progress: entry ? entry.progress : 0,
-      ...playlistTelemetry(entry, error)
-    })
+    if (!this.frozen) {
+      this.track("download_cancelled", {
+        type: entry && entry.type,
+        platform: entry && entry.platform,
+        progress: entry ? entry.progress : 0,
+        ...playlistTelemetry(entry, error)
+      })
+    }
 
     return { success: false, cancelled: true, download_id: downloadId, ...tally }
   }
@@ -805,6 +807,21 @@ class DownloadRunner {
         : null)
     })
 
+    // when the engine fell back to a generic bucket (DOWNLOAD_FAILED,
+    // UNKNOWN_ERROR or FFMPEG_ERROR), error.message is fixed UI copy ("Download
+    // failed.") while error.details holds the actual yt-dlp/ffmpeg ERROR line.
+    // sending error.details gives telemetry the real reason; analytics/redact.js
+    // scrubs urls, paths, filenames and "[extractor] <id>:" prefixes before exit.
+    const telemetryMessage =
+      error &&
+      error.details &&
+      (!error.code ||
+        error.code === "DOWNLOAD_FAILED" ||
+        error.code === "UNKNOWN_ERROR" ||
+        error.code === "FFMPEG_ERROR")
+        ? error.details
+        : message
+
     // the code goes over as-is, absent and all: the engine sets DOWNLOAD_FAILED
     // itself when it ran and broke unrecognisably, and defaulting to the same
     // string here would make a failure that never reached the engine at all
@@ -816,7 +833,8 @@ class DownloadRunner {
       trimmed,
       progress,
       errorCode: error && error.code,
-      errorMessage: message,
+      errorStage: error && error.stage,
+      errorMessage: telemetryMessage,
       ...playlistTelemetry(entry, error)
     })
 

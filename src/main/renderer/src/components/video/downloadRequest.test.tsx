@@ -80,7 +80,7 @@ describe("the video download request", () => {
     })
 
     render(<VideoDownloadButton maxDuration={DURATION} isVisible />)
-    fireEvent.click(screen.getByRole("button", { name: "Download Video" }))
+    fireEvent.click(screen.getByRole("button", { name: "download video" }))
 
     await waitFor(() => expect(mocks.downloadVideo).toHaveBeenCalledTimes(1))
 
@@ -102,7 +102,7 @@ describe("the video download request", () => {
     })
 
     render(<VideoDownloadButton maxDuration={DURATION} isVisible />)
-    fireEvent.click(screen.getByRole("button", { name: "Download Video" }))
+    fireEvent.click(screen.getByRole("button", { name: "download video" }))
 
     await waitFor(() => expect(mocks.downloadVideo).toHaveBeenCalledTimes(1))
 
@@ -136,14 +136,14 @@ describe("the video download request", () => {
     })
 
     render(<VideoDownloadButton maxDuration={DURATION} isVisible />)
-    fireEvent.click(screen.getByRole("button", { name: "Download Video" }))
+    fireEvent.click(screen.getByRole("button", { name: "download video" }))
 
     await waitFor(() => expect(mocks.downloadVideo).toHaveBeenCalledTimes(1))
 
     expect(mocks.downloadVideo.mock.calls[0][0]).not.toHaveProperty(
       "audio_language"
     )
-    expect(screen.getByText("Best available")).toBeDefined()
+    expect(screen.getByText("best available")).toBeDefined()
   })
 
   test("carries the dub the user picked, and names it in the summary", async () => {
@@ -158,9 +158,9 @@ describe("the video download request", () => {
 
     // the summary row that reads "Best available" on every other video
     expect(screen.getByText("Hindi")).toBeDefined()
-    expect(screen.queryByText("Best available")).toBeNull()
+    expect(screen.queryByText("best available")).toBeNull()
 
-    fireEvent.click(screen.getByRole("button", { name: "Download Video" }))
+    fireEvent.click(screen.getByRole("button", { name: "download video" }))
 
     await waitFor(() => expect(mocks.downloadVideo).toHaveBeenCalledTimes(1))
 
@@ -180,8 +180,8 @@ describe("the video download request", () => {
 
     render(<VideoDownloadButton maxDuration={DURATION} isVisible />)
 
-    expect(screen.queryByText("Size:")).toBeNull()
-    expect(screen.queryByText(/Unknown size/)).toBeNull()
+    expect(screen.queryByText("size:")).toBeNull()
+    expect(screen.queryByText(/unknown size/i)).toBeNull()
   })
 })
 
@@ -194,7 +194,7 @@ describe("the audio download request", () => {
     })
 
     render(<AudioDownloadButton maxDuration={DURATION} isVisible />)
-    fireEvent.click(screen.getByRole("button", { name: "Download Audio" }))
+    fireEvent.click(screen.getByRole("button", { name: "download audio" }))
 
     await waitFor(() => expect(mocks.downloadAudio).toHaveBeenCalledTimes(1))
 
@@ -215,14 +215,14 @@ describe("the audio download request", () => {
     })
 
     render(<AudioDownloadButton maxDuration={DURATION} isVisible />)
-    fireEvent.click(screen.getByRole("button", { name: "Download Audio" }))
+    fireEvent.click(screen.getByRole("button", { name: "download audio" }))
 
     await waitFor(() => expect(mocks.downloadAudio).toHaveBeenCalledTimes(1))
 
     expect(mocks.downloadAudio.mock.calls[0][0]).not.toHaveProperty(
       "audio_language"
     )
-    expect(screen.queryByText("Language:")).toBeNull()
+    expect(screen.queryByText("language:")).toBeNull()
   })
 
   test("carries the dub alongside the mode", async () => {
@@ -237,7 +237,7 @@ describe("the audio download request", () => {
 
     expect(screen.getByText("Traditional Chinese")).toBeDefined()
 
-    fireEvent.click(screen.getByRole("button", { name: "Download Audio" }))
+    fireEvent.click(screen.getByRole("button", { name: "download audio" }))
 
     await waitFor(() => expect(mocks.downloadAudio).toHaveBeenCalledTimes(1))
 
@@ -256,7 +256,7 @@ describe("the audio download request", () => {
       })
 
       render(<AudioDownloadButton maxDuration={DURATION} isVisible />)
-      fireEvent.click(screen.getByRole("button", { name: "Download Audio" }))
+      fireEvent.click(screen.getByRole("button", { name: "download audio" }))
 
       await waitFor(() =>
         expect(mocks.downloadAudio).toHaveBeenCalledWith(

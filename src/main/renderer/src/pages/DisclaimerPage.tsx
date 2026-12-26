@@ -231,7 +231,7 @@ export function DisclaimerPage() {
                   sell it and we won't hand it to anyone else.
                 </p>
                 <p>
-                  untick "Send usage data" in the Tools menu to turn it off. the
+                  untick "send usage data" in the tools menu to turn it off. the
                   whole list, field by field, is in{" "}
                   <a
                     href="https://github.com/cliply/cliply/blob/HEAD/PRIVACY.md"
@@ -240,7 +240,7 @@ export function DisclaimerPage() {
                     rel="noopener noreferrer"
                     className="text-cyan-600 dark:text-cyan-400 hover:underline"
                   >
-                    PRIVACY.md
+                    privacy.md
                   </a>
                   .
                 </p>

@@ -3,6 +3,7 @@ import { mediaApi } from "../api"
 import { defaultAudioStream, sourceDuration } from "../local-media-format"
 import type {
   AudioOutputFormat,
+  CompressQuality,
   CompressTargetMb,
   ConvertPreset,
   EditRange,
@@ -33,6 +34,7 @@ export interface LocalFormatStoreState {
   maxFps: MaxFrameRate
   mute: boolean
   compressTargetMb: CompressTargetMb
+  compressQuality: CompressQuality
   audioFormat: AudioOutputFormat
   audioStreamIndex: number | null
   gifPreset: GifPreset
@@ -45,7 +47,8 @@ const initialSettings = {
   maxHeight: null as MaxResolutionHeight,
   maxFps: null as MaxFrameRate,
   mute: false,
-  compressTargetMb: 25 as CompressTargetMb,
+  compressTargetMb: null as CompressTargetMb,
+  compressQuality: "balanced" as CompressQuality,
   audioFormat: "mp3" as AudioOutputFormat,
   audioStreamIndex: null as number | null,
   gifPreset: "crisp" as GifPreset

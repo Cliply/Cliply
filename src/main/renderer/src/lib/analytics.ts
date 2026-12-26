@@ -13,6 +13,7 @@
 // that enforces them.
 
 import type { AudioMode, PlaylistInfoResponse, TimeRange } from "@/lib/api"
+import { detectPlatform } from "@/lib/validation"
 
 type AnalyticsValue = string | number | boolean
 
@@ -96,6 +97,38 @@ export function durationBucket(
 }
 
 /**
+ * how long a metadata lookup took, as a label rather than a raw millisecond
+ * count. matches BUCKET_PATTERN in src/main/services/analytics/schema.js.
+ */
+const LOAD_MS_BUCKETS = [
+  { under: 1000, label: "<1s" },
+  { under: 3000, label: "1-3s" },
+  { under: 8000, label: "3-8s" },
+  { under: 20000, label: "8-20s" },
+  { under: Number.POSITIVE_INFINITY, label: ">20s" }
+] as const
+
+export const LOAD_MS_BUCKET_LABELS = LOAD_MS_BUCKETS.map(
+  (bucket) => bucket.label
+)
+
+export function loadMsBucket(
+  elapsedMs: number | null | undefined
+): string | null {
+  if (
+    typeof elapsedMs !== "number" ||
+    !Number.isFinite(elapsedMs) ||
+    elapsedMs < 0
+  ) {
+    return null
+  }
+
+  return (
+    LOAD_MS_BUCKETS.find((bucket) => elapsedMs < bucket.under)?.label ?? null
+  )
+}
+
+/**
  * how many videos the pasted playlist holds, as a label rather than a count.
  *
  * bucketed for the same reason a duration is: the exact length of a list, next
@@ -173,15 +206,45 @@ export const URL_KINDS = {
 const URL_KIND_PATTERNS: [RegExp, string][] = [
   [/[?&]list=|\/playlist\b/i, URL_KINDS.playlist],
   [/\/shorts\//i, URL_KINDS.shorts],
-  // youtube's /embed/ and /v/, and tiktok's /embed/
-  [/\/(?:embed|v)\//i, URL_KINDS.embed],
+  // youtube's /embed/ and /v/, and tiktok's /embed/ (anchored on youtube.com
+  // for /v/ so an instagram user handle "@v" is not misread as an embed)
+  [/(?:\/embed\/|youtube\.com\/v\/)/i, URL_KINDS.embed],
   // the redirect hosts: youtu.be, pin.it, vm/vt.tiktok.com and tiktok.com/t
   [
-    /(?:^|\/\/)(?:youtu\.be|pin\.it|vm\.tiktok\.com|vt\.tiktok\.com)\//i,
+    /(?:^|\/\/)(?:www\.)?(?:youtu\.be|pin\.it|vm\.tiktok\.com|vt\.tiktok\.com)\//i,
     URL_KINDS.shortLink
   ],
   [/\btiktok\.com\/t\//i, URL_KINDS.shortLink]
 ]
+
+const SUPPORTED_HOST_PATTERN =
+  /(?:^|\.)(?:youtube\.com|youtu\.be|tiktok\.com|instagram\.com|pin\.it|pinterest\.[a-z]{2,3}(?:\.[a-z]{2})?)$/i
+
+/**
+ * whether a rejected input is a genuine http(s) link to a site Cliply does not
+ * support (as opposed to random text, a supported link pasted in the wrong
+ * platform tab, or an unsupported path on a supported domain).
+ */
+export function isUnsupportedSiteUrl(raw: string): boolean {
+  const trimmed = raw.trim()
+  if (!/^https?:\/\//i.test(trimmed)) return false
+
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return false
+    }
+    if (!parsed.hostname || !parsed.hostname.includes(".")) {
+      return false
+    }
+    if (SUPPORTED_HOST_PATTERN.test(parsed.hostname)) {
+      return false
+    }
+    return detectPlatform(trimmed) === null
+  } catch {
+    return false
+  }
+}
 
 /**
  * @param url - what the user submitted, which never leaves the renderer

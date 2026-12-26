@@ -42,22 +42,22 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-describe("WorkspaceDock (2-item MacBook zoom dock)", () => {
-  test("renders strictly the 2 primary modes (Download & Format) with visible labels and active state", () => {
+describe("WorkspaceDock (Sketch Tabs workspace switcher)", () => {
+  test("renders strictly the 2 primary modes (Download & Format) with sketch underline and active tab state", () => {
     const { unmount } = render(
       <MemoryRouter initialEntries={["/"]}>
         <WorkspaceDock />
       </MemoryRouter>
     )
 
-    const links = screen.getAllByRole("link")
-    expect(links).toHaveLength(2)
+    const tabs = screen.getAllByRole("tab")
+    expect(tabs).toHaveLength(2)
     expect(
-      screen.getByRole("link", { name: "Download" }).getAttribute("aria-current")
-    ).toBe("page")
+      screen.getByRole("tab", { name: "download" }).getAttribute("aria-selected")
+    ).toBe("true")
     expect(
-      screen.getByRole("link", { name: "Format" }).getAttribute("aria-current")
-    ).toBeNull()
+      screen.getByRole("tab", { name: "format" }).getAttribute("aria-selected")
+    ).toBe("false")
 
     unmount()
 
@@ -68,25 +68,63 @@ describe("WorkspaceDock (2-item MacBook zoom dock)", () => {
     )
 
     expect(
-      screen.getByRole("link", { name: "Format" }).getAttribute("aria-current")
-    ).toBe("page")
+      screen.getByRole("tab", { name: "format" }).getAttribute("aria-selected")
+    ).toBe("true")
     expect(
-      screen.getByRole("link", { name: "Download" }).getAttribute("aria-current")
-    ).toBeNull()
+      screen.getByRole("tab", { name: "download" }).getAttribute("aria-selected")
+    ).toBe("false")
   })
 
-  test("switches hover hint on Format when a local media file is already open", () => {
-    useLocalMedia.setState({
-      source: { sourceId: "src-1", filename: "clip.mp4" } as never
-    })
+  test("hides on active detail sub-views, and stays visible on Home even if showMediaDetails is stale after reset or platform switch", async () => {
+    const { useAppStore } = await import("@/lib/stores/store")
+    const { useYouTubeStore } = await import("@/lib/stores/youtubeStore")
+    const { useInstagramStore } = await import("@/lib/stores/instagramStore")
 
-    render(
+    // Active YouTube detail view (showMediaDetails + videoInfo loaded) -> hidden
+    useYouTubeStore.setState({
+      videoInfo: {
+        title: "Sample",
+        duration: 30,
+        duration_string: "0:30",
+        uploader: "Channel",
+        quality_tiers: [],
+        audio_tracks: []
+      }
+    })
+    useAppStore.setState({ selectedPlatform: "youtube", showMediaDetails: true })
+
+    const { rerender } = render(
       <MemoryRouter initialEntries={["/"]}>
         <WorkspaceDock />
       </MemoryRouter>
     )
+    expect(screen.queryByRole("tablist")).toBeNull()
 
-    expect(screen.getByText("Return to formatter")).toBeTruthy()
+    // Resetting videoInfo (coming back from YouTube video download) or switching from Instagram -> YouTube
+    // with no YouTube video loaded renders HeroSection, so WorkspaceDock MUST remain visible!
+    act(() => {
+      useYouTubeStore.getState().reset()
+      useInstagramStore.setState({
+        info: {
+          title: "Reel",
+          thumbnail: "",
+          duration: 15,
+          duration_string: "0:15",
+          uploader: "user"
+        }
+      })
+      useAppStore.setState({ selectedPlatform: "youtube", showMediaDetails: true })
+    })
+    rerender(
+      <MemoryRouter initialEntries={["/"]}>
+        <WorkspaceDock />
+      </MemoryRouter>
+    )
+    expect(screen.getAllByRole("tab")).toHaveLength(2)
+
+    useInstagramStore.getState().reset()
+    useYouTubeStore.getState().reset()
+    useAppStore.setState({ selectedPlatform: "youtube", showMediaDetails: false })
   })
 })
 
@@ -106,15 +144,15 @@ describe("QuickFeedbackPopover (inline PopoverForm)", () => {
 
     fireEvent.click(trigger)
 
-    const dialog = await screen.findByRole("dialog", { name: "Feedback" })
+    const dialog = await screen.findByRole("dialog", { name: "feedback" })
     expect(dialog).toBeTruthy()
 
-    fireEvent.click(screen.getByRole("button", { name: "Bug" }))
+    fireEvent.click(screen.getByRole("button", { name: "bug" }))
     expect(
-      screen.getByRole("button", { name: "Bug" }).getAttribute("aria-pressed")
+      screen.getByRole("button", { name: "bug" }).getAttribute("aria-pressed")
     ).toBe("true")
 
-    const textarea = screen.getByLabelText("Share an idea or report an issue")
+    const textarea = screen.getByLabelText("share an idea or report an issue")
     fireEvent.change(textarea, {
       target: { value: "WebM audio preview muted on first frame" }
     })
@@ -135,7 +173,7 @@ describe("QuickFeedbackPopover (inline PopoverForm)", () => {
       expect.stringContaining("Screen | `/`")
     )
 
-    expect(await screen.findByText("Draft ready on GitHub")).toBeTruthy()
+    expect(await screen.findByText("draft ready on github")).toBeTruthy()
   })
 
   test("dismisses cleanly when Escape is pressed", async () => {
@@ -146,12 +184,12 @@ describe("QuickFeedbackPopover (inline PopoverForm)", () => {
     )
 
     fireEvent.click(screen.getByRole("button", { name: "feedback" }))
-    expect(await screen.findByRole("dialog", { name: "Feedback" })).toBeTruthy()
+    expect(await screen.findByRole("dialog", { name: "feedback" })).toBeTruthy()
 
     fireEvent.keyDown(window, { key: "Escape" })
 
     await waitFor(() => {
-      expect(screen.queryByRole("dialog", { name: "Feedback" })).toBeNull()
+      expect(screen.queryByRole("dialog", { name: "feedback" })).toBeNull()
     })
   })
 })

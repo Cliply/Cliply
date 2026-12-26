@@ -2,6 +2,7 @@ import { MediaHeader } from "@/components/layout/MediaHeader"
 import { usePlaylistDownload } from "@/lib/hooks/usePlaylistDownload"
 import { usePlaylistStore } from "@/lib/stores/playlistStore"
 import { phaseOf } from "@/lib/playlistView"
+import { useAppStore } from "@/lib/stores/store"
 import { useYouTubeStore } from "@/lib/stores/youtubeStore"
 import { motion } from "framer-motion"
 import { useEffect, useRef } from "react"
@@ -62,6 +63,7 @@ export function PlaylistLayout() {
         onReset={() => {
           useYouTubeStore.getState().reset()
           usePlaylistStore.getState().reset()
+          useAppStore.getState().setShowMediaDetails(false)
         }}
       />
 

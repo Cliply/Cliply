@@ -39,6 +39,10 @@ const MESSAGES = {
   REQUEST_INVALID: "Invalid local media request."
 }
 
+const MEDIA_ERROR_CODES = Object.freeze(
+  Object.fromEntries(Object.keys(MESSAGES).map((code) => [code, code]))
+)
+
 class MediaError extends Error {
   constructor(code) {
     super(MESSAGES[code] || MESSAGES.PROBE_FAILED)
@@ -46,4 +50,4 @@ class MediaError extends Error {
   }
 }
 
-module.exports = { MediaError }
+module.exports = { MediaError, MEDIA_ERROR_CODES }

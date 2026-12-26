@@ -571,6 +571,8 @@ export class CookieError extends Error {
 }
 
 // Auto-updater types
+export type UpdateDelivery = "auto" | "manual_mac" | "manual_deb"
+
 export interface UpdateInfo {
   version: string
   releaseNotes?: string
@@ -579,6 +581,10 @@ export interface UpdateInfo {
   autoInstallOnQuit?: boolean
   requiresManualDownload?: boolean
   platform?: string
+  delivery?: UpdateDelivery
+  downloadUrl?: string
+  releasePageUrl?: string
+  manual?: boolean
 }
 
 export interface UpdateProgress {

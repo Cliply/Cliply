@@ -69,7 +69,7 @@ test("the home invite opens Discord through the browser bridge", async () => {
   const { HeroSection } = await import("./HeroSection")
   render(<HeroSection />)
 
-  fireEvent.click(screen.getByRole("link", { name: "come chat on discord" }))
+  fireEvent.click(screen.getByRole("link", { name: "discord" }))
   expect(systemApi.openExternal).toHaveBeenLastCalledWith(
     "https://discord.gg/kjhtgYFFbh"
   )
@@ -115,16 +115,16 @@ describe("the donate line", () => {
 // navigation is one column now. github and disclaimer used to sit in a row
 // along the bottom edge, which put four links in two opposite corners
 describe("the menu", () => {
-  test("carries all five, in order, and feedback opens PopoverForm", async () => {
+  test("carries all four, in order, and feedback opens PopoverForm", async () => {
     const { HeroSection } = await import("./HeroSection")
     render(<HeroSection />)
 
     expect(
       screen.getAllByTestId("menu-item").map((node) => node.textContent)
-    ).toEqual(["about", "feedback", "update", "donate", "github"])
+    ).toEqual(["about", "update", "github", "feedback"])
 
     fireEvent.click(screen.getByText("feedback"))
-    expect(await screen.findByRole("dialog", { name: "Feedback" })).toBeTruthy()
+    expect(await screen.findByRole("dialog", { name: "feedback" })).toBeTruthy()
   })
 
   // two doors to the same room made the menu longer for nothing, once the line

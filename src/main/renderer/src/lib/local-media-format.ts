@@ -49,7 +49,7 @@ export function displaySize(stream: MediaStream | null): { width: number; height
 }
 
 export function formatBytes(bytes: number | null | undefined): string {
-  if (bytes == null || !Number.isFinite(bytes) || bytes < 0) return "—"
+  if (bytes == null || !Number.isFinite(bytes) || bytes < 0) return "-"
   if (bytes < 1024) return `${Math.round(bytes)} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
   if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
@@ -172,6 +172,70 @@ export function isSmartCopyConvert(
   return false
 }
 
+export const MIN_CUSTOM_TARGET_MB = 1
+export const MAX_CUSTOM_TARGET_MB = 4096
+
+export function computeCompressTargetBounds(
+  source: MediaSource | null,
+  range: EditRange | null,
+  mute: boolean
+): {
+  minMb: number
+  maxMb: number | null
+  sourceBytes: number | null
+  canTargetSize: boolean
+} {
+  if (!source) {
+    return {
+      minMb: MIN_CUSTOM_TARGET_MB,
+      maxMb: null,
+      sourceBytes: null,
+      canTargetSize: true
+    }
+  }
+  const trim = effectiveTrim(source, range)
+  const totalDuration = sourceDuration(source)
+  const hasAudio = !mute && audioStreams(source).length > 0
+  // Minimum 2-pass FFmpeg floor: 100 kbps video + 64 kbps audio (when unmuted)
+  // against 7600 kbit per decimal MB (8000 * 0.95 mux/VBV reserve).
+  const minTotalKbps = 100 + (hasAudio ? 64 : 0)
+  const minMb =
+    trim.duration > 0
+      ? Math.min(
+          MAX_CUSTOM_TARGET_MB,
+          Math.max(
+            MIN_CUSTOM_TARGET_MB,
+            Math.ceil((minTotalKbps * trim.duration) / 7600)
+          )
+        )
+      : MIN_CUSTOM_TARGET_MB
+
+  const rawBytes =
+    source.bytes != null && Number.isFinite(source.bytes) && source.bytes > 0
+      ? source.bytes
+      : null
+  const effectiveBytes =
+    rawBytes != null && trim.trimmed && totalDuration > 0 && trim.duration > 0
+      ? Math.round(rawBytes * Math.min(1, trim.duration / totalDuration))
+      : rawBytes
+
+  // Strictly smaller than the source's MiB size so target-size mode never inflates files.
+  const maxMb =
+    effectiveBytes != null
+      ? Math.min(
+          MAX_CUSTOM_TARGET_MB,
+          Math.max(0, Math.ceil(effectiveBytes / (1024 * 1024)) - 1)
+        )
+      : null
+
+  return {
+    minMb,
+    maxMb,
+    sourceBytes: effectiveBytes,
+    canTargetSize: maxMb == null || minMb <= maxMb
+  }
+}
+
 export function estimateCompressionPreview(
   source: MediaSource | null,
   targetMb: CompressTargetMb,
@@ -185,7 +249,9 @@ export function estimateCompressionPreview(
   estimatedBytes: number
   lowBitrate: boolean
 } | null {
-  if (!source || targetMb == null) return null
+  if (!source || targetMb == null || !Number.isFinite(targetMb) || targetMb < MIN_CUSTOM_TARGET_MB) {
+    return null
+  }
   const video = primaryVideo(source)
   if (!video) return null
   const trim = effectiveTrim(source, range)

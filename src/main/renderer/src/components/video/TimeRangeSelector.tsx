@@ -90,7 +90,7 @@ export function TimeRangeSelector({
             type="text"
             value={startTimeInput}
             onChange={handleStartTimeChange}
-            placeholder="MM:SS or HH:MM:SS"
+            placeholder="mm:ss or hh:mm:ss"
             pattern="^([0-9]{1,2}:)?[0-5]?[0-9]:[0-5][0-9]$"
             className={cn(
               "w-full px-3 py-2 rounded-xl border transition-all duration-200",
@@ -116,7 +116,7 @@ export function TimeRangeSelector({
             type="text"
             value={endTimeInput}
             onChange={handleEndTimeChange}
-            placeholder="MM:SS or HH:MM:SS"
+            placeholder="mm:ss or hh:mm:ss"
             pattern="^([0-9]{1,2}:)?[0-5]?[0-9]:[0-5][0-9]$"
             className={cn(
               "w-full px-3 py-2 rounded-xl border transition-all duration-200",

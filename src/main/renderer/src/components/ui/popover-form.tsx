@@ -65,7 +65,7 @@ export function PopoverForm({
   successChild,
   width = "364px",
   height = "192px",
-  title = "Feedback",
+  title = "feedback",
   showCloseButton = false,
   uid,
   side = "top",
@@ -74,7 +74,7 @@ export function PopoverForm({
   triggerLabel,
   unstyledTrigger = false,
   hideTrigger = false,
-  closeLabel = "Close",
+  closeLabel = "close",
   className,
   triggerClassName
 }: PopoverFormProps) {

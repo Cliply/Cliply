@@ -10,6 +10,7 @@ const {
   ERROR_CATEGORIES,
   ERROR_STAGES
 } = require("../../utils/error-taxonomy")
+const { MEDIA_ERROR_CODES } = require("../local-media/errors")
 
 /**
  * every event we send, and every property it may carry. anything absent is
@@ -155,13 +156,71 @@ const ALLOWED_PROPERTIES = {
   engine_seeded: ["reason", "engine_version", "elapsed_bucket"],
   engine_updated: ["from_version", "to_version"],
   engine_update_failed: ["update_reason", "error_message"],
+  app_update_available: ["to_version", "update_delivery", "update_trigger"],
+  app_update_downloaded: ["to_version", "update_trigger"],
+  app_update_failed: ["update_stage", "update_trigger", "app_update_error"],
+  app_update_action: ["update_action", "update_delivery", "to_version"],
   cookies_imported: ["success", "has_youtube_cookies", "signed_in"],
   // the two halves of the coffee prompt: how many were shown one, and how many
   // acted on it. Both carry the milestone, so the answer can be read per step
   // rather than only in total - which is what says whether the later ones are
   // worth keeping
   support_prompt_shown: ["milestone"],
-  support_prompt_clicked: ["milestone"]
+  support_prompt_clicked: ["milestone"],
+
+  // local media formatter (main-process only, zero filenames/paths/free text)
+  local_media_opened: [
+    "entrypoint",
+    "media_type",
+    "duration_bucket",
+    "source_size_bucket"
+  ],
+  local_media_open_failed: ["entrypoint", "local_error_code"],
+  local_export_started: [
+    "operation",
+    "export_preset",
+    "target_mb",
+    "encoder_mode",
+    "is_trimmed",
+    "is_muted",
+    "source_size_bucket",
+    "duration_bucket"
+  ],
+  local_export_completed: [
+    "operation",
+    "export_preset",
+    "target_mb",
+    "encoder_mode",
+    "hw_fallback",
+    "is_trimmed",
+    "is_muted",
+    "source_size_bucket",
+    "output_size_bucket",
+    "savings_bucket",
+    "duration_bucket",
+    "elapsed_bucket"
+  ],
+  local_export_failed: [
+    "operation",
+    "export_preset",
+    "target_mb",
+    "encoder_mode",
+    "hw_fallback",
+    "is_trimmed",
+    "local_error_code",
+    "progress_at_failure",
+    "elapsed_bucket"
+  ],
+  local_export_cancelled: [
+    "operation",
+    "export_preset",
+    "target_mb",
+    "encoder_mode",
+    "is_trimmed",
+    "progress_at_cancel",
+    "elapsed_bucket"
+  ],
+  local_export_output_action: ["output_action", "operation", "export_preset"]
 }
 
 // built once, so a capture is a set lookup rather than a scan
@@ -191,6 +250,8 @@ const PROPERTY_KINDS = {
   // youtube only, and on both ends of a download plus the lookup - the join
   // that answers whether cookies actually moved the refusal rate
   used_cookies: "bool",
+  is_muted: "bool",
+  hw_fallback: "bool",
 
   // counts and measures
   formats_count: "number",
@@ -249,8 +310,23 @@ const PROPERTY_KINDS = {
   playlist_size: "vocabulary",
   reason: "vocabulary",
   update_reason: "vocabulary",
+  update_delivery: "vocabulary",
+  update_trigger: "vocabulary",
+  update_stage: "vocabulary",
+  app_update_error: "vocabulary",
+  update_action: "vocabulary",
   error_category: "vocabulary",
   error_stage: "vocabulary",
+  entrypoint: "vocabulary",
+  operation: "vocabulary",
+  export_preset: "vocabulary",
+  target_mb: "vocabulary",
+  encoder_mode: "vocabulary",
+  source_size_bucket: "vocabulary",
+  output_size_bucket: "vocabulary",
+  savings_bucket: "vocabulary",
+  output_action: "vocabulary",
+  local_error_code: "vocabulary",
 
   // part grammar, part vocabulary - see checkKind
   quality: "quality",
@@ -572,6 +648,98 @@ const PROPERTY_VOCABULARIES = {
   // pin.it, vm/vt.tiktok.com, tiktok.com/t), which cost a resolution step
   // before anything else can happen
   url_kind: new Set(["video", "shorts", "playlist", "short-link", "embed"]),
+
+  // local media formatter closed vocabularies (no leading dots on format keys)
+  entrypoint: new Set(["picker", "drop", "download_bridge"]),
+  operation: new Set(["convert", "compress", "audio", "extract_audio", "gif"]),
+  export_preset: new Set([
+    "mp4",
+    "hevc",
+    "av1",
+    "webm",
+    "prores",
+    "mov",
+    "mkv",
+    "light",
+    "balanced",
+    "max",
+    "10mb",
+    "25mb",
+    "50mb",
+    "100mb",
+    "custom_mb",
+    "mp3",
+    "m4a",
+    "aac",
+    "wav",
+    "flac",
+    "opus",
+    "crisp",
+    "compact",
+    "hd"
+  ]),
+  target_mb: new Set([
+    "light",
+    "balanced",
+    "max",
+    "10mb",
+    "25mb",
+    "50mb",
+    "100mb",
+    "custom_mb"
+  ]),
+  encoder_mode: new Set([
+    "copy",
+    "smart_audio",
+    "hardware",
+    "software",
+    "two_pass",
+    "palette"
+  ]),
+  source_size_bucket: new Set([
+    "<5 MB",
+    "5-25 MB",
+    "25-100 MB",
+    "100-500 MB",
+    "500 MB-2 GB",
+    ">2 GB"
+  ]),
+  output_size_bucket: new Set([
+    "<5 MB",
+    "5-25 MB",
+    "25-100 MB",
+    "100-500 MB",
+    "500 MB-2 GB",
+    ">2 GB"
+  ]),
+  savings_bucket: new Set([
+    "larger",
+    "0-10%",
+    "10-30%",
+    "30-60%",
+    "60-80%",
+    ">80%"
+  ]),
+  output_action: new Set(["reveal", "drag_out"]),
+  local_error_code: new Set(Object.values(MEDIA_ERROR_CODES)),
+
+  // app auto-updater closed vocabularies (no urls, paths, or free text)
+  update_delivery: new Set(["auto", "manual_mac", "manual_deb"]),
+  update_trigger: new Set(["startup", "periodic", "manual"]),
+  update_stage: new Set(["check", "download", "install"]),
+  app_update_error: new Set([
+    "network",
+    "checksum",
+    "permission",
+    "signature",
+    "unknown"
+  ]),
+  update_action: new Set([
+    "install_now",
+    "manual_download",
+    "release_notes",
+    "dismiss"
+  ]),
 
   /**
    * which kind of build sent the event.

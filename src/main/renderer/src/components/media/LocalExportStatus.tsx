@@ -281,10 +281,10 @@ function ExportDynamicIslandBody() {
                 <p
                   role="status"
                   title={job.outputName ?? undefined}
-                  className="flex min-w-0 items-center gap-2 truncate font-mono text-xs text-slate-100"
+                  className="flex min-w-0 items-center gap-2 truncate font-mono text-xs text-slate-800 dark:text-slate-100"
                 >
                   <Loader2
-                    className="size-3.5 shrink-0 animate-spin text-cyan-400 motion-reduce:animate-none"
+                    className="size-3.5 shrink-0 animate-spin text-cyan-600 motion-reduce:animate-none dark:text-cyan-400"
                     aria-hidden="true"
                   />
                   <span className="truncate">
@@ -294,14 +294,14 @@ function ExportDynamicIslandBody() {
                 </p>
 
                 <div className="flex shrink-0 items-center gap-1.5">
-                  <span className="font-mono text-[11px] tabular-nums text-cyan-300">
+                  <span className="font-mono text-[11px] tabular-nums text-cyan-700 dark:text-cyan-300">
                     {job.state === "reserved" ? "…" : `${Math.round(job.progress)}%`}
                   </span>
                   <button
                     type="button"
                     disabled={pending || job.state === "stopping" || job.state === "publishing"}
                     onClick={() => void localExportActions.cancel(job.jobId)}
-                    className="flex shrink-0 touch-manipulation items-center gap-1 rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 font-mono text-[11px] text-slate-100 transition-[transform,background-color,border-color,color] duration-150 ease-snappy hover:border-red-400/60 hover:bg-red-500/20 hover:text-red-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400 active:scale-[0.97] motion-reduce:transition-none disabled:opacity-40"
+                    className="flex shrink-0 touch-manipulation items-center gap-1 rounded-full border border-slate-300/80 bg-slate-100/80 px-2.5 py-0.5 font-mono text-[11px] text-slate-700 transition-[transform,background-color,border-color,color] duration-150 ease-snappy hover:border-red-300 hover:bg-red-500/10 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400 active:scale-[0.97] motion-reduce:transition-none disabled:opacity-40 dark:border-white/15 dark:bg-white/10 dark:text-slate-100 dark:hover:border-red-400/60 dark:hover:bg-red-500/20 dark:hover:text-red-200"
                   >
                     <X className="size-3" aria-hidden="true" />
                     {t("media.cancelExport")}
@@ -309,9 +309,9 @@ function ExportDynamicIslandBody() {
                 </div>
               </div>
 
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200/90 dark:bg-white/10">
                 <div
-                  className="h-full origin-left rounded-full bg-cyan-400 transition-transform duration-200 ease-snappy motion-reduce:transition-none"
+                  className="h-full origin-left rounded-full bg-cyan-600 transition-transform duration-200 ease-snappy motion-reduce:transition-none dark:bg-cyan-400"
                   style={{
                     transform: `scaleX(${job.state === "reserved" ? 0.15 : Math.max(0.03, Math.min(1, job.progress / 100))})`
                   }}
@@ -319,12 +319,12 @@ function ExportDynamicIslandBody() {
               </div>
 
               <div className="flex items-center justify-between gap-2">
-                <span className="truncate font-mono text-[11px] tabular-nums text-slate-400">
+                <span className="truncate font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
                   {job.etaSeconds ? t("media.etaRemaining", { seconds: job.etaSeconds }) : ""}
                 </span>
                 <Link
                   to="/media"
-                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[11px] text-cyan-300 transition-colors duration-150 hover:bg-white/10 hover:text-cyan-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[11px] text-cyan-700 transition-colors duration-150 hover:bg-slate-200/70 hover:text-cyan-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:text-cyan-300 dark:hover:bg-white/10 dark:hover:text-cyan-200"
                 >
                   {t("media.return")}
                   <ArrowUpRight className="size-3" aria-hidden="true" />
@@ -336,15 +336,15 @@ function ExportDynamicIslandBody() {
               <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <p
                   role="status"
-                  className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-emerald-300"
+                  className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300"
                 >
-                  <CheckCircle2 className="size-4 shrink-0 text-emerald-400" aria-hidden="true" />
+                  <CheckCircle2 className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
                   <span>{t("media.exportCompleted")}</span>
                 </p>
 
                 <div className="flex shrink-0 items-center gap-1.5">
                   {savingsText && (
-                    <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 font-mono text-[11px] tabular-nums text-emerald-200">
+                    <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-[11px] tabular-nums text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-200">
                       {savingsText}
                     </span>
                   )}
@@ -353,7 +353,7 @@ function ExportDynamicIslandBody() {
                     aria-label={t("media.dismissStatus")}
                     title={t("media.dismissStatus")}
                     onClick={() => localExportActions.dismissStatus()}
-                    className="touch-manipulation rounded-full p-1 text-slate-400 transition-colors duration-150 hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                    className="touch-manipulation rounded-full p-1 text-slate-400 transition-colors duration-150 hover:bg-slate-200/70 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:hover:bg-white/10 dark:hover:text-white"
                   >
                     <X className="size-3.5" aria-hidden="true" />
                   </button>
@@ -368,9 +368,9 @@ function ExportDynamicIslandBody() {
                     localExportActions.drag(job.jobId)
                   }}
                   title={t("media.dragToApp")}
-                  className="flex min-w-0 flex-1 select-none cursor-grab items-center gap-1.5 rounded-xl border border-dashed border-cyan-400/50 bg-cyan-400/10 px-2.5 py-1.5 font-mono text-[11px] text-cyan-100 transition-colors duration-150 hover:border-cyan-300 hover:bg-cyan-400/20 active:cursor-grabbing"
+                  className="flex min-w-0 flex-1 select-none cursor-grab items-center gap-1.5 rounded-xl border border-dashed border-cyan-600/50 bg-cyan-500/8 px-2.5 py-1.5 font-mono text-[11px] text-cyan-900 transition-colors duration-150 hover:border-cyan-600 hover:bg-cyan-500/15 active:cursor-grabbing dark:border-cyan-400/50 dark:bg-cyan-400/10 dark:text-cyan-100 dark:hover:border-cyan-300 dark:hover:bg-cyan-400/20"
                 >
-                  <GripVertical className="size-3.5 shrink-0 text-cyan-300" aria-hidden="true" />
+                  <GripVertical className="size-3.5 shrink-0 text-cyan-600 dark:text-cyan-300" aria-hidden="true" />
                   <span title={job.outputName ?? undefined} className="truncate">
                     {job.outputName || t("media.dragToApp")}
                   </span>
@@ -379,17 +379,17 @@ function ExportDynamicIslandBody() {
                 <button
                   type="button"
                   onClick={() => void localExportActions.reveal(job.jobId)}
-                  className="inline-flex h-8 shrink-0 touch-manipulation items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-2.5 font-mono text-xs text-slate-100 transition-[transform,background-color] duration-150 ease-snappy hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 active:scale-[0.97] motion-reduce:transition-none"
+                  className="inline-flex h-8 shrink-0 touch-manipulation items-center gap-1.5 rounded-xl border border-slate-300/80 bg-slate-100/85 px-2.5 font-mono text-xs text-slate-700 transition-[transform,background-color] duration-150 ease-snappy hover:bg-slate-200/85 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 active:scale-[0.97] motion-reduce:transition-none dark:border-white/15 dark:bg-white/10 dark:text-slate-100 dark:hover:bg-white/15"
                 >
                   <FolderOpen className="size-3.5" aria-hidden="true" />
                   {t("media.revealOutput")}
                 </button>
               </div>
 
-              <div className="flex justify-end border-t border-white/10 pt-1.5">
+              <div className="flex justify-end border-t border-slate-200/80 pt-1.5 dark:border-white/10">
                 <Link
                   to="/media"
-                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[11px] text-cyan-300 transition-colors duration-150 hover:bg-white/10 hover:text-cyan-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[11px] text-cyan-700 transition-colors duration-150 hover:bg-slate-200/70 hover:text-cyan-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:text-cyan-300 dark:hover:bg-white/10 dark:hover:text-cyan-200"
                 >
                   {t("media.return")}
                   <ArrowUpRight className="size-3" aria-hidden="true" />
@@ -402,7 +402,7 @@ function ExportDynamicIslandBody() {
                 <p
                   role="status"
                   title={job.outputName ?? undefined}
-                  className="min-w-0 truncate font-mono text-xs text-slate-200"
+                  className="min-w-0 truncate font-mono text-xs text-slate-700 dark:text-slate-200"
                 >
                   {t(labels[job.state])}
                   {job.outputName ? ` · ${job.outputName}` : ""}
@@ -412,7 +412,7 @@ function ExportDynamicIslandBody() {
                   aria-label={t("media.dismissStatus")}
                   title={t("media.dismissStatus")}
                   onClick={() => localExportActions.dismissStatus()}
-                  className="shrink-0 touch-manipulation rounded-full p-1 text-slate-400 transition-colors duration-150 hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                  className="shrink-0 touch-manipulation rounded-full p-1 text-slate-400 transition-colors duration-150 hover:bg-slate-200/70 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:hover:bg-white/10 dark:hover:text-white"
                 >
                   <X className="size-3.5" aria-hidden="true" />
                 </button>
@@ -420,7 +420,7 @@ function ExportDynamicIslandBody() {
               <div className="flex justify-end">
                 <Link
                   to="/media"
-                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[11px] text-cyan-300 transition-colors duration-150 hover:bg-white/10 hover:text-cyan-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[11px] text-cyan-700 transition-colors duration-150 hover:bg-slate-200/70 hover:text-cyan-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:text-cyan-300 dark:hover:bg-white/10 dark:hover:text-cyan-200"
                 >
                   {t("media.return")}
                   <ArrowUpRight className="size-3" aria-hidden="true" />
@@ -430,7 +430,7 @@ function ExportDynamicIslandBody() {
           ) : null}
 
           {errorText && (
-            <div className="flex items-start justify-between gap-2 rounded-xl border border-red-400/35 bg-red-950/60 px-3 py-2 text-xs leading-relaxed text-red-200">
+            <div className="flex items-start justify-between gap-2 rounded-xl border border-red-300/70 bg-red-50/90 px-3 py-2 text-xs leading-relaxed text-red-700 dark:border-red-400/35 dark:bg-red-950/60 dark:text-red-200">
               <p role="alert" className="min-w-0 flex-1 break-words">
                 {errorText}
               </p>
@@ -440,7 +440,7 @@ function ExportDynamicIslandBody() {
                   aria-label={t("media.dismissStatus")}
                   title={t("media.dismissStatus")}
                   onClick={() => localExportActions.dismissStatus()}
-                  className="shrink-0 touch-manipulation rounded-full p-0.5 text-red-300/80 transition-colors duration-150 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+                  className="shrink-0 touch-manipulation rounded-full p-0.5 text-red-500/80 transition-colors duration-150 hover:text-red-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400 dark:text-red-300/80 dark:hover:text-white"
                 >
                   <X className="size-3.5" aria-hidden="true" />
                 </button>
@@ -485,7 +485,7 @@ export function LocalExportEvents() {
   return (
     <aside
       aria-label={t("media.exportStatus")}
-      className="fixed bottom-20 left-4 z-30 max-w-[calc(100vw-2rem)] lg:bottom-5 lg:left-5 lg:max-w-[calc(100vw-2.5rem)]"
+      className="fixed bottom-5 left-5 z-30 max-w-[calc(100vw-2.5rem)]"
     >
       <DynamicIslandProvider initialSize="long">
         <ExportDynamicIslandBody />
