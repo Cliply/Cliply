@@ -110,14 +110,10 @@ export function ExportStatus({ sourceId = null }: { sourceId?: string | null } =
               <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <p
                   role="status"
-                  title={job.outputName ?? undefined}
-                  className="flex min-w-0 flex-1 items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400"
+                  className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400"
                 >
                   <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
-                  <span className="truncate">
-                    {t("media.exportCompleted")}
-                    {job.outputName ? ` · ${job.outputName}` : ""}
-                  </span>
+                  <span>{t("media.exportCompleted")}</span>
                 </p>
                 <div className="flex shrink-0 items-center gap-1">
                   {savingsText && (

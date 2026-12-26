@@ -10,6 +10,11 @@ const { isLocalAbsolutePath } = require("./local-media/export-output")
 const { primaryVideoStream, primaryAudioStream } = require("./local-media/media-rules")
 const { HardwareAccelerator } = require("./local-media/hw-accel")
 
+// Excludes ctimeNs because macOS Finder / NSOpenPanel / Spotlight routinely write
+// extended attributes (com.apple.lastuseddate#PS, com.apple.macl) onto recently
+// opened files, updating ctimeNs even when zero file bytes changed.
+const fileStamp = (stat) => [stat.dev, stat.ino, stat.size, stat.mtimeNs].join(":")
+
 async function identify(sourcePath) {
   try {
     if (!isLocalAbsolutePath(sourcePath)) {
@@ -22,7 +27,7 @@ async function identify(sourcePath) {
     return {
       realPath,
       // A bounded change detector, not a hash or a claim of tamper resistance.
-      stamp: [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(":"),
+      stamp: fileStamp(stat),
       bytes: stat.size <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(stat.size) : null
     }
   } catch {
@@ -256,4 +261,4 @@ class LocalMediaService {
   }
 }
 
-module.exports = { LocalMediaService, identify, assertUnchanged, buildCapabilities }
+module.exports = { LocalMediaService, identify, assertUnchanged, buildCapabilities, fileStamp }

@@ -70,6 +70,10 @@ test("closing while a dialog is pending invalidates its eventual selection", asy
 test("source replacement after probing invalidates the registration even at equal size", async () => {
   const media = service()
   await media.open()
+  // Metadata-only ctime bumps (e.g. macOS Finder/NSOpenPanel xattrs) must NOT false-invalidate unchanged bytes
+  await fs.chmod(sourcePath, 0o600)
+  expect((await media.getState()).source).not.toBeNull()
+
   const replacement = path.join(root, "replacement")
   await fs.writeFile(replacement, "synthetic media")
   await fs.rename(replacement, sourcePath)

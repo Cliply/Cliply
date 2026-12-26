@@ -284,7 +284,7 @@ class LocalExport {
       await input?.close().catch(() => {})
       input = await fs.open(plan.source.identity.realPath, "r")
       const stat = await input.stat({ bigint: true })
-      if ([stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(":") !== plan.source.identity.stamp) {
+      if ([stat.dev, stat.ino, stat.size, stat.mtimeNs].join(":") !== plan.source.identity.stamp) {
         throw new MediaError("SOURCE_CHANGED")
       }
       return input

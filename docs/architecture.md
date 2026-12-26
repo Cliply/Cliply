@@ -213,7 +213,9 @@ labels, actual stream indexes, bounded stream details, chapter count and bounded
 chapter metadata. It carries separate probe, native-preview, convert, compress,
 audio and GIF capabilities.
 
-Canonical path plus device/inode/size/nanosecond mtime/ctime stay in main. They
+Canonical path plus device/inode/size/nanosecond mtime stay in main (`ctime` is
+intentionally excluded because macOS Finder/LaunchServices extended-attribute
+updates bump `ctime` without changing file content). They
 are checked before/after probing and on state access, and changes revoke the
 registration. This is a stat change detector, not a cryptographic identity or a
 defence against a hostile local process racing file replacement. Devices,

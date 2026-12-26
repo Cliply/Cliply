@@ -162,7 +162,7 @@ class MediaPreview {
       await this.validate(source)
       handle = await fs.open(source.identity.realPath, "r")
       const stat = await handle.stat({ bigint: true })
-      const stamp = [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(":")
+      const stamp = [stat.dev, stat.ino, stat.size, stat.mtimeNs].join(":")
       if (!stat.isFile() || stamp !== source.identity.stamp) throw new MediaError("SOURCE_CHANGED")
       if (!this.valid(request.url) || grant !== this.grant) return denied(410)
       const size = Number(stat.size)
@@ -187,8 +187,11 @@ class MediaPreview {
       stream.once("close", () => { this.streams.delete(stream); request.signal.removeEventListener("abort", abort) })
       if (request.signal.aborted) stream.destroy()
       return new Response(Readable.toWeb(stream), { status, headers })
-    } catch {
-      if (source === this.getSource()) { this.invalidate(); this.revoke() }
+    } catch (error) {
+      if (source === this.getSource() && error instanceof MediaError && error.code === "SOURCE_CHANGED") {
+        this.invalidate()
+        this.revoke()
+      }
       return denied(410)
     } finally {
       await handle?.close()
