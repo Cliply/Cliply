@@ -37,6 +37,8 @@ const {
   auditYtdlpEngine,
   lipoArchs,
   adhocSign,
+  resolveMacSigningConfig,
+  buildCodesignArgs,
   isMachO
 } = afterPack
 
@@ -737,6 +739,52 @@ describe("adhocSign", () => {
     })
 
     await expect(adhocSign(file, tools)).rejects.toThrow(/could not sign/)
+  })
+
+  it("signs with Developer ID, hardened runtime, timestamp, entitlements, and keychain when configured", async () => {
+    const projectDir = makeWorkspace()
+    const entitlementsPath = path.join(projectDir, "build", "entitlements.mac.plist")
+    writeFile(entitlementsPath)
+
+    const signConfig = await resolveMacSigningConfig({
+      projectDir,
+      platformSpecificBuildOptions: {
+        hardenedRuntime: true,
+        entitlements: "build/entitlements.mac.plist"
+      },
+      codeSigningInfo: {
+        value: Promise.resolve({ keychainFile: "/tmp/temp-build.keychain" })
+      },
+      helper: {
+        findSigningIdentity: jest.fn(async () => ({
+          name: "Developer ID Application: Cliply (TEAM123456)",
+          hash: "ABCDEF1234567890"
+        }))
+      }
+    })
+
+    expect(signConfig).toEqual({
+      identity: "ABCDEF1234567890",
+      identityName: "Developer ID Application: Cliply (TEAM123456)",
+      keychain: "/tmp/temp-build.keychain",
+      hardenedRuntime: true,
+      timestamp: true,
+      entitlements: entitlementsPath
+    })
+
+    expect(buildCodesignArgs("/tmp/ffmpeg", signConfig)).toEqual([
+      "--force",
+      "--sign",
+      "ABCDEF1234567890",
+      "--timestamp",
+      "--options",
+      "runtime",
+      "--entitlements",
+      entitlementsPath,
+      "--keychain",
+      "/tmp/temp-build.keychain",
+      "/tmp/ffmpeg"
+    ])
   })
 })
 

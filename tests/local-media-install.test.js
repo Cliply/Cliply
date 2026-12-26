@@ -26,6 +26,7 @@ test("duplicate install requests wait for one local drain and invoke the install
   expect(await second).toEqual(await first)
   jest.runOnlyPendingTimers()
   expect(ipc.autoUpdater.quitAndInstall).toHaveBeenCalledTimes(1)
+  expect(ipc.autoUpdater.quitAndInstall).toHaveBeenCalledWith(true, true)
 })
 
 test("failed probe drain refuses installation and permits a later retry", async () => {

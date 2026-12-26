@@ -121,6 +121,7 @@ async function prepareMacOS(appOutDir, packager, arch, tools = realTools) {
   )
   const resourcesPath = path.join(appPath, "Contents", "Resources")
   const binariesPath = path.join(resourcesPath, "binaries")
+  const signConfig = await resolveMacSigningConfig(packager)
 
   const helpers = await collectBinaries(binariesPath, "darwin")
 
@@ -128,7 +129,7 @@ async function prepareMacOS(appOutDir, packager, arch, tools = realTools) {
     // an unsigned helper cannot be exec'd by a hardened-runtime parent, so a
     // failure on a binary that is present must stop the build
     await chmodExec(binary)
-    await adhocSign(binary, tools)
+    await adhocSign(binary, tools, signConfig)
   }
 
   const engineDir = await requireEngineDir(resourcesPath)
@@ -143,7 +144,7 @@ async function prepareMacOS(appOutDir, packager, arch, tools = realTools) {
   // order matters: thinning rewrites the file, which drops any signature it
   // carried, so the slices go first and the signing pass runs over the result
   const target = await thinYtdlpEngine(engineDir, arch, tools)
-  await signYtdlpEngine(engineDir, tools)
+  await signYtdlpEngine(engineDir, tools, signConfig)
   await auditYtdlpEngine(engineDir, target, tools)
 
   // ffmpeg and deno are signed above like the engine is, but were never put
@@ -437,7 +438,7 @@ async function lipoArchs(filePath, tools = realTools) {
  * @param {string} engineDir - resources/binaries/ytdlp
  * @param {Object} tools - command runner (injected by tests)
  */
-async function signYtdlpEngine(engineDir, tools = realTools) {
+async function signYtdlpEngine(engineDir, tools = realTools, signConfig) {
   const machO = []
 
   for (const file of await listFiles(engineDir)) {
@@ -455,10 +456,14 @@ async function signYtdlpEngine(engineDir, tools = realTools) {
 
   for (const file of machO) {
     await chmodExec(file)
-    await adhocSign(file, tools)
+    await adhocSign(file, tools, signConfig)
   }
 
-  console.log(`ad-hoc signed ${machO.length} mach-o file(s) in the yt-dlp engine`)
+  const modeLabel =
+    signConfig && signConfig.identity && signConfig.identity !== "-"
+      ? `Developer ID (${signConfig.identityName || signConfig.identity})`
+      : "ad-hoc"
+  console.log(`signed ${machO.length} mach-o file(s) in the yt-dlp engine (${modeLabel})`)
 }
 
 /**
@@ -580,9 +585,106 @@ async function chmodExec(filePath) {
   }
 }
 
-async function adhocSign(filePath, tools = realTools) {
+const ADHOC_SIGN_CONFIG = Object.freeze({
+  identity: "-",
+  identityName: null,
+  keychain: null,
+  hardenedRuntime: false,
+  timestamp: false,
+  entitlements: null
+})
+
+/**
+ * Resolve Apple Developer ID signing parameters from electron-builder's
+ * MacPackager when a signing certificate is configured; otherwise fall back
+ * cleanly to ad-hoc (`-`) signing so unsigned builds & unit tests keep working.
+ */
+async function resolveMacSigningConfig(packager) {
+  if (
+    !packager ||
+    !packager.codeSigningInfo ||
+    !packager.helper ||
+    typeof packager.helper.findSigningIdentity !== "function"
+  ) {
+    return ADHOC_SIGN_CONFIG
+  }
+
+  const opts = packager.platformSpecificBuildOptions || {}
+  if (opts.identity === null) {
+    return ADHOC_SIGN_CONFIG
+  }
+
   try {
-    await tools.run("codesign", ["--force", "--sign", "-", filePath])
+    const csInfo = await packager.codeSigningInfo.value
+    const keychainFile = csInfo && csInfo.keychainFile ? csInfo.keychainFile : null
+    const found = await packager.helper.findSigningIdentity(
+      false,
+      false,
+      opts.identity,
+      keychainFile,
+      opts
+    )
+    const id = found && (found.hash || found.name)
+    if (!id || id === "-") {
+      return ADHOC_SIGN_CONFIG
+    }
+
+    const projectDir = packager.projectDir || path.resolve(__dirname, "..")
+    const entitlementsCandidate = path.resolve(
+      projectDir,
+      opts.entitlementsInherit || opts.entitlements || "build/entitlements.mac.plist"
+    )
+    const entitlements = (await fileExists(entitlementsCandidate))
+      ? entitlementsCandidate
+      : null
+
+    console.log(
+      `resolved Apple Developer ID signing identity for bundled helpers: ${found.name || id}`
+    )
+
+    return {
+      identity: id,
+      identityName: found.name || id,
+      keychain: keychainFile,
+      hardenedRuntime: opts.hardenedRuntime !== false,
+      timestamp: true,
+      entitlements
+    }
+  } catch (error) {
+    console.warn(
+      `could not resolve Developer ID identity (${error.message}) - falling back to ad-hoc signing`
+    )
+    return ADHOC_SIGN_CONFIG
+  }
+}
+
+function buildCodesignArgs(targetPath, signConfig = ADHOC_SIGN_CONFIG) {
+  const cfg = signConfig || ADHOC_SIGN_CONFIG
+  const identity = cfg.identity || "-"
+  if (identity === "-") {
+    return ["--force", "--sign", "-", targetPath]
+  }
+
+  const args = ["--force", "--sign", identity]
+  if (cfg.timestamp) {
+    args.push("--timestamp")
+  }
+  if (cfg.hardenedRuntime) {
+    args.push("--options", "runtime")
+  }
+  if (cfg.entitlements) {
+    args.push("--entitlements", cfg.entitlements)
+  }
+  if (cfg.keychain) {
+    args.push("--keychain", cfg.keychain)
+  }
+  args.push(targetPath)
+  return args
+}
+
+async function adhocSign(filePath, tools = realTools, signConfig = ADHOC_SIGN_CONFIG) {
+  try {
+    await tools.run("codesign", buildCodesignArgs(filePath, signConfig))
     return
   } catch (error) {
     console.warn(
@@ -590,7 +692,7 @@ async function adhocSign(filePath, tools = realTools) {
     )
   }
 
-  await signOutOfPlace(filePath, tools)
+  await signOutOfPlace(filePath, tools, signConfig)
 }
 
 /**
@@ -608,18 +710,19 @@ async function adhocSign(filePath, tools = realTools) {
  *
  * @param {string} filePath - the mach-o to sign
  * @param {Object} tools - command runner (injected by tests)
+ * @param {Object} signConfig - ad-hoc or Developer ID signing config
  */
-async function signOutOfPlace(filePath, tools = realTools) {
+async function signOutOfPlace(filePath, tools = realTools, signConfig = ADHOC_SIGN_CONFIG) {
   try {
     await withNeutralCopy(filePath, async (scratch) => {
       const mode = (await fs.stat(filePath)).mode
 
-      await tools.run("codesign", ["--force", "--sign", "-", scratch])
+      await tools.run("codesign", buildCodesignArgs(scratch, signConfig))
       await fs.copyFile(scratch, filePath)
       await fs.chmod(filePath, mode)
     })
 
-    console.log(`ad-hoc signed ${path.basename(filePath)} (out of place)`)
+    console.log(`signed ${path.basename(filePath)} (out of place)`)
   } catch (error) {
     throw new Error(`could not sign ${filePath}: ${error.message}`)
   }
@@ -740,6 +843,8 @@ Object.assign(module.exports, {
   lipoArchs,
   adhocSign,
   signOutOfPlace,
+  resolveMacSigningConfig,
+  buildCodesignArgs,
   isMachO,
   listFiles,
   LIPO_ARCHS

@@ -32,6 +32,7 @@ import type {
   TikTokVideoInfoResponse,
   UpdateInfo,
   UpdateProgress,
+  UpdateSnapshot,
   VideoDownloadRequest,
   VideoInfoResponse
 } from "./api-types"
@@ -207,6 +208,7 @@ declare global {
         checkForUpdates: () => Promise<IPCResponse<{ checking: boolean }>>
         downloadUpdate: () => Promise<IPCResponse<{ downloading: boolean }>>
         installUpdate: () => Promise<IPCResponse<{ installing: boolean }>>
+        getState?: () => Promise<IPCResponse<UpdateSnapshot>>
         forceSecurityCheck: () => Promise<IPCResponse<{ checking: boolean }>>
         onUpdateAvailable: (callback: (info: UpdateInfo) => void) => () => void
         onUpdateNotAvailable: (callback: () => void) => () => void

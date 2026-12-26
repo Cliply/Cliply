@@ -588,6 +588,7 @@ export const en = {
   "update.version": "v{version}",
   "update.released": "released {date}",
   "update.later": "later",
+  "update.dismiss": "dismiss",
   "update.learnWhy": "learn why",
   "update.downloadFromGithub": "download from github",
   "update.downloadUpdate": "download update",

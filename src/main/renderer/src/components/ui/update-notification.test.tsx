@@ -1,9 +1,14 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
-import type { UpdateInfo, UpdateProgress } from "@/lib/api"
+import type { UpdateInfo, UpdateProgress, UpdateSnapshot } from "@/lib/api"
 import { en } from "@/lib/i18n/en"
 import { useLocale } from "@/lib/i18n"
+import {
+  hasActionableUpdate,
+  updateActions,
+  useUpdateStore
+} from "@/lib/stores/updateStore"
 import { UpdateNotification } from "./update-notification"
 
 const listeners: {
@@ -24,6 +29,9 @@ const installUpdateMock = vi.fn<() => Promise<boolean>>(() =>
 const downloadUpdateMock = vi.fn<() => Promise<boolean>>(() =>
   Promise.resolve(true)
 )
+const getStateMock = vi.fn<() => Promise<UpdateSnapshot | null>>(() =>
+  Promise.resolve(null)
+)
 const trackMock = vi.fn()
 
 vi.mock("@/lib/analytics", () => ({
@@ -37,6 +45,7 @@ vi.mock("@/lib/api", () => ({
   updaterApi: {
     downloadUpdate: () => downloadUpdateMock(),
     installUpdate: () => installUpdateMock(),
+    getState: () => getStateMock(),
     events: {
       onUpdateChecking: (cb: () => void) => {
         listeners.checking = cb
@@ -68,6 +77,8 @@ vi.mock("@/lib/api", () => ({
 
 beforeEach(() => {
   vi.clearAllMocks()
+  updateActions.reset()
+  getStateMock.mockResolvedValue(null)
   useLocale.setState({ locale: "en" })
 })
 
@@ -126,10 +137,9 @@ describe("UpdateNotification", () => {
     )
   })
 
-  test("background auto-download stays quiet until downloaded, then offers restart to update", async () => {
+  test("background auto-download stays quiet until downloaded, supports dismiss + menu reveal, and triggers restart", async () => {
     render(<UpdateNotification />)
 
-    // Background auto-download starts silently without showing a distracting progress pill
     act(() => {
       listeners.available?.({
         version: "0.5.0",
@@ -141,13 +151,23 @@ describe("UpdateNotification", () => {
     })
     expect(screen.queryByRole("status")).toBeNull()
 
-    // Once downloaded, the non-blocking ready pill surfaces cleanly
     act(() => {
       listeners.downloaded?.({
         version: "0.5.0",
         autoInstallOnQuit: true,
         delivery: "auto"
       })
+    })
+    expect(screen.getByText(en["update.cardReady"])).toBeTruthy()
+    expect(hasActionableUpdate(useUpdateStore.getState())).toBe(true)
+
+    // Dismissing hides the pill while keeping the top-left menu badge active
+    fireEvent.click(screen.getByRole("button", { name: en["update.later"] }))
+    expect(hasActionableUpdate(useUpdateStore.getState())).toBe(true)
+
+    // Clicking `update` in the top-left menu reveals the ready pill immediately
+    act(() => {
+      expect(updateActions.reveal()).toBe(true)
     })
     expect(screen.getByText(en["update.cardReady"])).toBeTruthy()
 
@@ -160,5 +180,26 @@ describe("UpdateNotification", () => {
       update_delivery: "auto",
       to_version: "0.5.0"
     })
+  })
+
+  test("hydrates an already-downloaded update from main snapshot on mount", async () => {
+    getStateMock.mockResolvedValueOnce({
+      phase: "ready_to_install",
+      info: {
+        version: "0.5.0",
+        autoInstallOnQuit: true,
+        delivery: "auto"
+      },
+      progress: null,
+      error: null,
+      manual: false
+    })
+
+    render(<UpdateNotification />)
+
+    await waitFor(() => {
+      expect(screen.getByText(en["update.cardReady"])).toBeTruthy()
+    })
+    expect(screen.getByText("v0.5.0")).toBeTruthy()
   })
 })

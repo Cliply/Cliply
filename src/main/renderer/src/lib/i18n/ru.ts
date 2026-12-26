@@ -605,6 +605,7 @@ export const ru: Record<Key, string> = {
   "update.version": "v{version}",
   "update.released": "вышла {date}",
   "update.later": "позже",
+  "update.dismiss": "скрыть",
   "update.learnWhy": "почему",
   "update.downloadFromGithub": "скачать с github",
   "update.downloadUpdate": "скачать обновление",
