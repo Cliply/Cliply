@@ -454,4 +454,78 @@ describe("createAppUpdaterController", () => {
       }
     ])
   })
+
+  test("signed macOS waits for native Squirrel.Mac ShipIt staging before marking ready_to_install", async () => {
+    const updater = makeUpdater()
+    const nativeUpdater = new EventEmitter()
+    updater.nativeUpdater = nativeUpdater
+    updater.squirrelDownloadedUpdate = false
+
+    const { app, sent } = makeApp()
+
+    updater.checkForUpdates.mockImplementationOnce(async () => {
+      updater.emit("checking-for-update")
+      updater.emit("update-available", { version: "0.5.0" })
+    })
+    updater.downloadUpdate.mockImplementationOnce(async () => {
+      // MacUpdater emits update-downloaded before Squirrel.Mac finishes unzipping
+      updater.emit("update-downloaded", { version: "0.5.0" })
+    })
+
+    const macController = createAppUpdaterController(app, {
+      updater,
+      platform: "darwin",
+      arch: "arm64",
+      macCodeSigned: true
+    })
+
+    await macController.check({ manual: false, trigger: "startup" })
+    await new Promise((r) => setImmediate(r))
+
+    // Still waiting on nativeUpdater ShipIt staging
+    expect(macController.getState().phase).toBe("downloading")
+    expect(sent.map((x) => x.channel)).toEqual(["update:available"])
+
+    // Once Squirrel.Mac finishes staging, ready_to_install fires cleanly
+    updater.squirrelDownloadedUpdate = true
+    nativeUpdater.emit("update-downloaded")
+    await new Promise((r) => setImmediate(r))
+
+    expect(macController.getState().phase).toBe("ready_to_install")
+    expect(sent.map((x) => x.channel)).toEqual([
+      "update:available",
+      "update:downloaded"
+    ])
+  })
+
+  test("handleSystemResume throttles laptop wake checks to cooldown window and skips once staged", async () => {
+    const updater = makeUpdater()
+    const { app } = makeApp()
+    let now = 1_000_000
+
+    updater.checkForUpdates.mockImplementation(async () => {
+      updater.emit("checking-for-update")
+      updater.emit("update-not-available")
+    })
+
+    const controller = createAppUpdaterController(app, {
+      updater,
+      platform: "win32",
+      nowFn: () => now,
+      resumeCooldownMs: 4 * 60 * 60 * 1000
+    })
+
+    await controller.check({ manual: false, trigger: "startup" })
+    expect(updater.checkForUpdates).toHaveBeenCalledTimes(1)
+
+    // Waking 30 minutes later skips redundant check
+    now += 30 * 60 * 1000
+    expect(controller.handleSystemResume()).toBeNull()
+    expect(updater.checkForUpdates).toHaveBeenCalledTimes(1)
+
+    // Waking 5 hours later triggers silent background check
+    now += 5 * 60 * 60 * 1000
+    await controller.handleSystemResume()
+    expect(updater.checkForUpdates).toHaveBeenCalledTimes(2)
+  })
 })

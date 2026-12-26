@@ -40,3 +40,25 @@ test("failed probe drain refuses installation and permits a later retry", async 
   jest.runOnlyPendingTimers()
   expect(ipc.autoUpdater.quitAndInstall).toHaveBeenCalledTimes(1)
 })
+
+test("defers immediate restart while a video download or formatter export is running, then installs once idle", async () => {
+  const ipc = handlers(jest.fn().mockResolvedValue({ closed: true }))
+  ipc.runner = { active: new Map([["dl-1", {}]]) }
+  ipc.localMedia.exports = { busy: false }
+
+  const deferred = await ipc.handleInstallUpdate()
+  expect(deferred).toEqual({
+    success: true,
+    data: { installing: false, deferred: true }
+  })
+  expect(ipc.localMedia.shutdown).not.toHaveBeenCalled()
+  expect(ipc.autoUpdater.quitAndInstall).not.toHaveBeenCalled()
+  expect(global.isUpdating).toBe(false)
+
+  // Once download finishes, a retry succeeds cleanly
+  ipc.runner.active.clear()
+  const started = await ipc.handleInstallUpdate()
+  expect(started).toEqual({ success: true, data: { installing: true } })
+  jest.runOnlyPendingTimers()
+  expect(ipc.autoUpdater.quitAndInstall).toHaveBeenCalledWith(true, true)
+})

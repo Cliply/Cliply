@@ -1,5 +1,6 @@
 import { create } from "zustand"
 import type {
+  UpdateDelivery,
   UpdateInfo,
   UpdateProgress,
   UpdateSnapshot,
@@ -11,6 +12,7 @@ export interface UpdateStoreState {
   updateInfo: UpdateInfo | null
   downloadProgress: UpdateProgress | null
   showProgressPill: boolean
+  installRequested: boolean
   dismissedKey: string | null
 }
 
@@ -19,12 +21,23 @@ const INITIAL_STATE: UpdateStoreState = {
   updateInfo: null,
   downloadProgress: null,
   showProgressPill: false,
+  installRequested: false,
   dismissedKey: null
 }
 
 export const useUpdateStore = create<UpdateStoreState>(() => ({
   ...INITIAL_STATE
 }))
+
+export function resolveUpdateDeliveryMode(
+  info: UpdateInfo | null
+): UpdateDelivery {
+  if (info?.delivery) return info.delivery
+  if (info?.requiresManualDownload) {
+    return info.platform === "linux-deb" ? "manual_deb" : "manual_mac"
+  }
+  return "auto"
+}
 
 export function hasActionableUpdate(state: UpdateStoreState): boolean {
   return (
@@ -61,27 +74,44 @@ export const updateActions = {
         updateInfo: snapshot.info,
         downloadProgress: snapshot.progress,
         showProgressPill:
-          snapshot.phase === "downloading" ? Boolean(snapshot.manual) : false
+          snapshot.phase === "downloading" ? Boolean(snapshot.manual) : false,
+        installRequested: false
       })
     }
   },
 
   /**
-   * Re-surface an active update or active background download immediately when
-   * the user clicks `update` in the top-left menu, avoiding a redundant network
-   * round-trip when an update is already waiting.
+   * Handle an explicit click on `update` in the top-left menu without ever
+   * presenting a "restart or later?" choice dialog:
+   * - If a self-updating release is already staged (`ready_to_install`),
+   *   immediately request silent installation + relaunch.
+   * - If a background download is currently in flight, show live progress and
+   *   arm automatic installation as soon as the download completes.
+   * - If a manual package (`.dmg` / `.deb`) is available, re-surface its
+   *   1-click download card.
    */
   reveal(): boolean {
     const state = useUpdateStore.getState()
-    if (hasActionableUpdate(state)) {
-      useUpdateStore.setState({ dismissedKey: null })
+    if (state.phase === "installing") {
+      return true
+    }
+    if (state.phase === "ready_to_install" && state.updateInfo) {
+      useUpdateStore.setState({
+        dismissedKey: null,
+        installRequested: true
+      })
       return true
     }
     if (state.phase === "downloading" && state.updateInfo) {
       useUpdateStore.setState({
         dismissedKey: null,
-        showProgressPill: true
+        showProgressPill: true,
+        installRequested: true
       })
+      return true
+    }
+    if (hasActionableUpdate(state)) {
+      useUpdateStore.setState({ dismissedKey: null })
       return true
     }
     return false

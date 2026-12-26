@@ -2644,7 +2644,9 @@ class IPCHandlers {
     if (!this.installUpdatePromise) {
       this.installUpdatePromise = this.installAfterMediaDrain()
       const result = await this.installUpdatePromise
-      if (!result.success) this.installUpdatePromise = null
+      if (!result.success || !result.data?.installing) {
+        this.installUpdatePromise = null
+      }
       return result
     }
     return this.installUpdatePromise
@@ -2670,6 +2672,25 @@ class IPCHandlers {
           "Auto-updater not available",
           "Updates are only available in production builds"
         )
+      }
+
+      // Never interrupt an active video download or active formatter export/probe:
+      // setting global.isUpdating=true skips download teardown in onBeforeQuit,
+      // which would leave yt-dlp.exe/ffmpeg.exe holding NTFS file locks on Windows.
+      // Deferring keeps autoInstallOnAppQuit armed so the update applies cleanly on close.
+      const hasActiveDownloads = Boolean(
+        this.runner && this.runner.active && this.runner.active.size > 0
+      )
+      const hasActiveLocalMedia = Boolean(
+        this.localMedia &&
+          ((this.localMedia.exports && this.localMedia.exports.busy) ||
+            this.localMedia.pending)
+      )
+      if (hasActiveDownloads || hasActiveLocalMedia) {
+        return this.createSuccess({
+          installing: false,
+          deferred: true
+        })
       }
 
       // Both inspection and local writers must drain before installer handoff.

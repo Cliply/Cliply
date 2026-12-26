@@ -2,11 +2,11 @@ import { track } from "@/lib/analytics"
 import {
   systemApi,
   updaterApi,
-  type UpdateDelivery,
   type UpdateInfo
 } from "@/lib/api"
 import { useT } from "@/lib/i18n"
 import {
+  resolveUpdateDeliveryMode,
   updateActions,
   useUpdateStore
 } from "@/lib/stores/updateStore"
@@ -16,11 +16,9 @@ import {
   ArrowDownToLine,
   ExternalLink,
   Loader2,
-  RefreshCw,
-  Sparkles,
   X
 } from "lucide-react"
-import React, { useEffect } from "react"
+import React, { useEffect, useRef } from "react"
 import { toast } from "sonner"
 
 const FALLBACK_RELEASES_URL = "https://github.com/Cliply/Cliply/releases/latest"
@@ -38,14 +36,6 @@ function normalizeVersion(version?: string): string | null {
     : null
 }
 
-function resolveDelivery(info: UpdateInfo | null): UpdateDelivery {
-  if (info?.delivery) return info.delivery
-  if (info?.requiresManualDownload) {
-    return info.platform === "linux-deb" ? "manual_deb" : "manual_mac"
-  }
-  return "auto"
-}
-
 export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
   onUpdateAvailable,
   onUpdateDownloaded
@@ -56,7 +46,16 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
   const updateInfo = useUpdateStore((s) => s.updateInfo)
   const downloadProgress = useUpdateStore((s) => s.downloadProgress)
   const showProgressPill = useUpdateStore((s) => s.showProgressPill)
+  const installRequested = useUpdateStore((s) => s.installRequested)
   const dismissedKey = useUpdateStore((s) => s.dismissedKey)
+
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -91,22 +90,29 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
       updaterApi.events.onUpdateAvailable((info) => {
         toast.dismiss("update-check")
 
-        const nextPhase = info.requiresManualDownload
-          ? "manual_available"
-          : info.autoDownloading
-            ? "downloading"
-            : "ready_to_download"
+        const isManualAsset = Boolean(info.requiresManualDownload)
+        const nextPhase = isManualAsset ? "manual_available" : "downloading"
 
         useUpdateStore.setState((prev) => ({
           updateInfo: info,
           phase: nextPhase,
-          // Background startup/periodic auto-downloads stay invisible until ready
-          // to install; manual checks reveal the live progress pill immediately.
-          showProgressPill: info.autoDownloading
+          // Zero-prompt background updates download silently with zero popup;
+          // only an explicit manual click on `update` shows live progress and
+          // auto-restarts on completion.
+          showProgressPill: !isManualAsset
             ? Boolean(info.manual) || prev.showProgressPill
+            : false,
+          installRequested: !isManualAsset
+            ? Boolean(info.manual) || prev.installRequested
             : false,
           dismissedKey: info.manual ? null : prev.dismissedKey
         }))
+
+        if (!isManualAsset && !info.autoDownloading) {
+          void updaterApi.downloadUpdate().catch(() => {
+            // handled via onUpdateError
+          })
+        }
 
         onUpdateAvailable?.(info)
       })
@@ -131,6 +137,7 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
           updateInfo: { ...prev.updateInfo, ...info },
           downloadProgress: null,
           showProgressPill: false,
+          installRequested: prev.installRequested || Boolean(info.manual),
           dismissedKey: null,
           phase: "ready_to_install"
         }))
@@ -143,6 +150,7 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
         toast.dismiss("update-check")
         useUpdateStore.setState((prev) => ({
           showProgressPill: false,
+          installRequested: false,
           phase: prev.phase === "downloading" ? "idle" : prev.phase
         }))
         toast.error(t("update.error"), {
@@ -158,24 +166,69 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
     }
   }, [onUpdateAvailable, onUpdateDownloaded, t])
 
-  const delivery = resolveDelivery(updateInfo)
+  const delivery = resolveUpdateDeliveryMode(updateInfo)
   const cleanVersion = normalizeVersion(updateInfo?.version)
   const displayVersion = cleanVersion ?? updateInfo?.version ?? ""
+
+  useEffect(() => {
+    if (phase !== "ready_to_install" || !installRequested || !updateInfo) {
+      return
+    }
+
+    useUpdateStore.setState({
+      installRequested: false,
+      phase: "installing"
+    })
+
+    track("app_update_action", {
+      update_action: "install_now",
+      update_delivery: delivery,
+      to_version: cleanVersion
+    })
+
+    void (async () => {
+      try {
+        const started = await updaterApi.installUpdate()
+        if (!started && mountedRef.current) {
+          // Deferred cleanly because an active download or formatter export is running;
+          // autoInstallOnAppQuit remains armed for app close.
+          useUpdateStore.setState({ phase: "ready_to_install" })
+          toast.info(t("update.readyToInstallToast"), {
+            description: t("update.deferredDesc"),
+            duration: 4500
+          })
+        }
+      } catch (err) {
+        if (mountedRef.current) {
+          useUpdateStore.setState({ phase: "ready_to_install" })
+          toast.error(t("update.installFailed"), {
+            description:
+              err instanceof Error ? err.message : t("update.installFailedDesc"),
+            duration: 6000
+          })
+        }
+      }
+    })()
+  }, [cleanVersion, delivery, installRequested, phase, t, updateInfo])
+
   const currentDismissKey = updateInfo
     ? `${phase}:${updateInfo.version}`
     : null
 
+  // Self-updating builds (Windows NSIS, Developer-ID macOS, Linux AppImage)
+  // NEVER show a "restart or later?" choice card: updates stage silently and
+  // install automatically when Cliply closes (or immediately if the user
+  // clicks `update` in the menu). Only non-self-updating packages (.dmg/.deb),
+  // manual download progress, or the 1s active install transition render here.
   const isVisible =
     Boolean(updateInfo) &&
     dismissedKey !== currentDismissKey &&
     (phase === "manual_available" ||
-      phase === "ready_to_download" ||
-      phase === "ready_to_install" ||
       phase === "installing" ||
       (phase === "downloading" && showProgressPill))
 
   const trackAction = (
-    action: "install_now" | "manual_download" | "release_notes" | "dismiss"
+    action: "manual_download" | "release_notes" | "dismiss"
   ) => {
     track("app_update_action", {
       update_action: action,
@@ -210,40 +263,6 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
     void systemApi.openExternal(notesUrl)
   }
 
-  const handleStartInAppDownload = async () => {
-    try {
-      useUpdateStore.setState({
-        phase: "downloading",
-        showProgressPill: true
-      })
-      await updaterApi.downloadUpdate()
-    } catch (err) {
-      useUpdateStore.setState({
-        phase: "ready_to_download",
-        showProgressPill: false
-      })
-      toast.error(t("update.downloadFailed"), {
-        description:
-          err instanceof Error ? err.message : t("update.checkConnection")
-      })
-    }
-  }
-
-  const handleInstallNow = async () => {
-    try {
-      trackAction("install_now")
-      useUpdateStore.setState({ phase: "installing" })
-      await updaterApi.installUpdate()
-    } catch (err) {
-      useUpdateStore.setState({ phase: "ready_to_install" })
-      toast.error(t("update.installFailed"), {
-        description:
-          err instanceof Error ? err.message : t("update.installFailedDesc"),
-        duration: 6000
-      })
-    }
-  }
-
   const isDeb = delivery === "manual_deb" || updateInfo?.platform === "linux-deb"
   const percent = Math.max(
     0,
@@ -254,11 +273,7 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
     <AnimatePresence>
       {isVisible && (
         <motion.aside
-          key={
-            phase === "ready_to_install" || phase === "installing"
-              ? "ready"
-              : "available"
-          }
+          key={phase === "installing" ? "installing" : "status"}
           role="status"
           aria-live="polite"
           initial={
@@ -293,8 +308,6 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
                     className="size-3.5 animate-spin motion-reduce:animate-none"
                     aria-hidden="true"
                   />
-                ) : phase === "ready_to_install" ? (
-                  <Sparkles className="size-3.5" aria-hidden="true" />
                 ) : (
                   <ArrowDownToLine className="size-3.5" aria-hidden="true" />
                 )}
@@ -305,9 +318,7 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
                   ? t("update.cardDownloading")
                   : phase === "installing"
                     ? t("update.installing")
-                    : phase === "ready_to_install"
-                      ? t("update.cardReady")
-                      : t("update.available")}
+                    : t("update.available")}
               </span>
 
               {displayVersion && (
@@ -329,7 +340,7 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
             )}
           </div>
 
-          {/* Downloading body */}
+          {/* Downloading body (shown only when user explicitly clicked `update`) */}
           {phase === "downloading" && (
             <div className="mt-2.5 space-y-2">
               <div
@@ -356,7 +367,7 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
             </div>
           )}
 
-          {/* Manual download body (macOS .dmg & Linux .deb) */}
+          {/* Manual download body (unsigned macOS .dmg & Linux .deb only) */}
           {phase === "manual_available" && (
             <div className="mt-2 space-y-3">
               <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
@@ -385,60 +396,11 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
             </div>
           )}
 
-          {/* Fallback manual start in-app download */}
-          {phase === "ready_to_download" && (
-            <div className="mt-2 space-y-3">
-              <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-                {t("update.newVersion")}
-              </p>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => void handleStartInAppDownload()}
-                  className="inline-flex h-8 flex-1 touch-manipulation items-center justify-center gap-1.5 rounded-xl bg-cyan-600 px-3 text-xs font-medium text-white transition-[background-color,transform] duration-150 ease-snappy hover:bg-cyan-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 active:scale-[0.97] motion-reduce:transition-none"
-                >
-                  <ArrowDownToLine className="size-3.5" aria-hidden="true" />
-                  <span>{t("update.downloadUpdate")}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDismiss}
-                  className="inline-flex h-8 shrink-0 touch-manipulation items-center justify-center rounded-xl border border-slate-300/70 bg-slate-100/80 px-3 text-xs font-medium text-slate-700 transition-[background-color,color,transform] duration-150 ease-snappy hover:bg-slate-200/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 active:scale-[0.97] motion-reduce:transition-none dark:border-slate-700/70 dark:bg-slate-800/70 dark:text-slate-300 dark:hover:bg-slate-700/80"
-                >
-                  {t("update.later")}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Ready to install / installing body (Windows, Linux AppImage & signed macOS) */}
-          {(phase === "ready_to_install" || phase === "installing") && (
-            <div className="mt-2 space-y-3">
-              <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-                {phase === "installing"
-                  ? t("update.installingDesc")
-                  : t("update.downloadedDesc")}
-              </p>
-              {phase === "ready_to_install" && (
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void handleInstallNow()}
-                    className="inline-flex h-8 flex-1 touch-manipulation items-center justify-center gap-1.5 rounded-xl bg-cyan-600 px-3 text-xs font-medium text-white transition-[background-color,transform] duration-150 ease-snappy hover:bg-cyan-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 active:scale-[0.97] motion-reduce:transition-none"
-                  >
-                    <RefreshCw className="size-3.5" aria-hidden="true" />
-                    <span>{t("update.installRestart")}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleDismiss}
-                    className="inline-flex h-8 shrink-0 touch-manipulation items-center justify-center rounded-xl border border-slate-300/70 bg-slate-100/80 px-3 text-xs font-medium text-slate-700 transition-[background-color,color,transform] duration-150 ease-snappy hover:bg-slate-200/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 active:scale-[0.97] motion-reduce:transition-none dark:border-slate-700/70 dark:bg-slate-800/70 dark:text-slate-300 dark:hover:bg-slate-700/80"
-                  >
-                    {t("update.later")}
-                  </button>
-                </div>
-              )}
-            </div>
+          {/* Active restart transition body */}
+          {phase === "installing" && (
+            <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+              {t("update.installingDesc")}
+            </p>
           )}
         </motion.aside>
       )}

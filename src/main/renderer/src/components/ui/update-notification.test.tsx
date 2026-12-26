@@ -79,6 +79,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   updateActions.reset()
   getStateMock.mockResolvedValue(null)
+  installUpdateMock.mockResolvedValue(true)
   useLocale.setState({ locale: "en" })
 })
 
@@ -137,7 +138,7 @@ describe("UpdateNotification", () => {
     )
   })
 
-  test("background auto-download stays quiet until downloaded, supports dismiss + menu reveal, and triggers restart", async () => {
+  test("background auto-update stays 100% silent (zero 'restart or later?' prompt) and installs immediately when `update` menu item is clicked", async () => {
     render(<UpdateNotification />)
 
     act(() => {
@@ -155,26 +156,25 @@ describe("UpdateNotification", () => {
       listeners.downloaded?.({
         version: "0.5.0",
         autoInstallOnQuit: true,
-        delivery: "auto"
+        delivery: "auto",
+        manual: false
       })
     })
-    expect(screen.getByText(en["update.cardReady"])).toBeTruthy()
+
+    // Zero floating prompt on self-updating builds — installs silently on quit
+    expect(screen.queryByRole("status")).toBeNull()
+    expect(installUpdateMock).not.toHaveBeenCalled()
+    // Subtle top-left `update •` indicator is armed
     expect(hasActionableUpdate(useUpdateStore.getState())).toBe(true)
 
-    // Dismissing hides the pill while keeping the top-left menu badge active
-    fireEvent.click(screen.getByRole("button", { name: en["update.later"] }))
-    expect(hasActionableUpdate(useUpdateStore.getState())).toBe(true)
-
-    // Clicking `update` in the top-left menu reveals the ready pill immediately
-    act(() => {
+    // Explicit click on `update •` triggers immediate silent install with zero choice modal
+    await act(async () => {
       expect(updateActions.reveal()).toBe(true)
     })
-    expect(screen.getByText(en["update.cardReady"])).toBeTruthy()
 
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: en["update.installRestart"] }))
+    await waitFor(() => {
+      expect(installUpdateMock).toHaveBeenCalledTimes(1)
     })
-    expect(installUpdateMock).toHaveBeenCalledTimes(1)
     expect(trackMock).toHaveBeenCalledWith("app_update_action", {
       update_action: "install_now",
       update_delivery: "auto",
@@ -182,7 +182,43 @@ describe("UpdateNotification", () => {
     })
   })
 
-  test("hydrates an already-downloaded update from main snapshot on mount", async () => {
+  test("manual update check shows live download progress and auto-applies on completion, deferring cleanly if a media task is active", async () => {
+    installUpdateMock.mockResolvedValueOnce(false)
+    render(<UpdateNotification />)
+
+    act(() => {
+      listeners.available?.({
+        version: "0.5.0",
+        autoDownloading: true,
+        delivery: "auto",
+        manual: true
+      })
+      listeners.progress?.({ percent: 68, bytesPerSecond: 512000 })
+    })
+
+    // Live progress shown without any "later" choice button
+    expect(screen.getByText(en["update.cardDownloading"])).toBeTruthy()
+    expect(screen.queryByRole("button", { name: en["update.later"] })).toBeNull()
+
+    await act(async () => {
+      listeners.downloaded?.({
+        version: "0.5.0",
+        autoInstallOnQuit: true,
+        delivery: "auto",
+        manual: true
+      })
+    })
+
+    await waitFor(() => {
+      expect(installUpdateMock).toHaveBeenCalledTimes(1)
+    })
+    // Because installUpdate returned false (active download/export), phase reverts cleanly to ready_to_install
+    await waitFor(() => {
+      expect(useUpdateStore.getState().phase).toBe("ready_to_install")
+    })
+  })
+
+  test("hydrates an already-downloaded update silently from main snapshot without popping a dialog", async () => {
     getStateMock.mockResolvedValueOnce({
       phase: "ready_to_install",
       info: {
@@ -198,8 +234,8 @@ describe("UpdateNotification", () => {
     render(<UpdateNotification />)
 
     await waitFor(() => {
-      expect(screen.getByText(en["update.cardReady"])).toBeTruthy()
+      expect(hasActionableUpdate(useUpdateStore.getState())).toBe(true)
     })
-    expect(screen.getByText("v0.5.0")).toBeTruthy()
+    expect(screen.queryByRole("status")).toBeNull()
   })
 })

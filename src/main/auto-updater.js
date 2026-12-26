@@ -4,7 +4,8 @@
 // authoritative state snapshots for the renderer.
 
 const { execFile } = require("child_process")
-const { app } = require("electron")
+const electron = require("electron")
+const { app } = electron
 const { autoUpdater } = require("electron-updater")
 const { createHttpClient } = require("./services/ytdlp/http")
 const { APP_CONFIG } = require("./utils/constants")
@@ -12,6 +13,7 @@ const { APP_CONFIG } = require("./utils/constants")
 const GITHUB_RELEASES_BASE = "https://github.com/Cliply/Cliply/releases"
 const GITHUB_RELEASES_LATEST_URL = `${GITHUB_RELEASES_BASE}/latest`
 const SAFE_VERSION_RE = /^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$/
+const RESUME_CHECK_COOLDOWN_MS = 4 * 60 * 60 * 1000
 
 function sanitizeVersion(version) {
   if (typeof version !== "string") return null
@@ -421,7 +423,9 @@ function createAppUpdaterController(
     httpClient = null,
     useDirectGithubCheckForManual = Boolean(httpClient),
     maxCheckRetries = APP_CONFIG.UPDATE_CONFIG.MAX_CHECK_RETRIES,
-    maxDownloadRetries = APP_CONFIG.UPDATE_CONFIG.MAX_DOWNLOAD_RETRIES
+    maxDownloadRetries = APP_CONFIG.UPDATE_CONFIG.MAX_DOWNLOAD_RETRIES,
+    nowFn = () => Date.now(),
+    resumeCooldownMs = RESUME_CHECK_COOLDOWN_MS
   } = {}
 ) {
   const state = {
@@ -429,6 +433,7 @@ function createAppUpdaterController(
     downloadTrigger: "startup",
     manualRequested: false,
     userVisibleDownload: false,
+    lastCheckAt: 0,
     inFlightCheck: null,
     inFlightDownload: null,
     macCodeSigned: typeof macCodeSigned === "boolean" ? macCodeSigned : null,
@@ -619,9 +624,43 @@ function createAppUpdaterController(
     sendToRenderer("update:download-progress", formatted)
   })
 
-  updater.on("update-downloaded", (info = {}) => {
+  updater.on("update-downloaded", async (info = {}) => {
     updater.autoInstallOnAppQuit = true
+    const wasManual = Boolean(state.userVisibleDownload)
     state.userVisibleDownload = false
+
+    // On signed macOS, electron-updater's MacUpdater emits "update-downloaded"
+    // right before native Squirrel.Mac streams and unzips the archive from its
+    // localhost proxy. Wait until nativeUpdater finishes staging ShipIt so an
+    // immediate close or restart never kills the proxy mid-unzip.
+    if (
+      platform === "darwin" &&
+      updater.nativeUpdater &&
+      typeof updater.nativeUpdater.once === "function" &&
+      updater.squirrelDownloadedUpdate === false
+    ) {
+      const staged = await new Promise((resolve) => {
+        const cleanup = () => {
+          if (typeof updater.nativeUpdater.removeListener === "function") {
+            updater.nativeUpdater.removeListener("update-downloaded", onReady)
+            updater.nativeUpdater.removeListener("error", onError)
+          }
+        }
+        const onReady = () => {
+          cleanup()
+          resolve(true)
+        }
+        const onError = () => {
+          cleanup()
+          resolve(false)
+        }
+        updater.nativeUpdater.once("update-downloaded", onReady)
+        updater.nativeUpdater.once("error", onError)
+      })
+      if (!staged) {
+        return
+      }
+    }
 
     const { releasePageUrl } = buildReleaseUrls(info.version, {
       platform,
@@ -640,14 +679,15 @@ function createAppUpdaterController(
       version: info.version,
       autoInstallOnQuit: true,
       delivery: "auto",
-      releasePageUrl
+      releasePageUrl,
+      manual: wasManual
     }
     state.snapshot = {
       phase: "ready_to_install",
       info: payload,
       progress: null,
       error: null,
-      manual: false
+      manual: wasManual
     }
     sendToRenderer("update:downloaded", payload)
   })
@@ -704,6 +744,7 @@ function createAppUpdaterController(
 
       state.activeTrigger = resolvedTrigger
       state.manualRequested = Boolean(manual)
+      state.lastCheckAt = nowFn()
 
       const run = (async () => {
         try {
@@ -820,6 +861,26 @@ function createAppUpdaterController(
 
       state.inFlightDownload = run
       return run
+    },
+
+    handleSystemResume() {
+      if (cliplyApp && (cliplyApp.isQuitting || cliplyApp.hasShutDown)) {
+        return null
+      }
+      if (
+        state.snapshot.phase === "ready_to_install" ||
+        state.inFlightCheck ||
+        state.inFlightDownload
+      ) {
+        return null
+      }
+      if (
+        state.lastCheckAt > 0 &&
+        nowFn() - state.lastCheckAt < resumeCooldownMs
+      ) {
+        return null
+      }
+      return controller.check({ manual: false, trigger: "periodic" })
     }
   }
 
@@ -863,6 +924,18 @@ function setupAutoUpdater(cliplyApp, options = {}) {
       }
 
       cliplyApp.setupPeriodicUpdateChecks()
+
+      const { powerMonitor } = electron
+      if (powerMonitor && typeof powerMonitor.on === "function") {
+        cliplyApp.resumeUpdateHandler = () => {
+          if (!cliplyApp.isQuitting && !isDev) {
+            Promise.resolve(controller.handleSystemResume()).catch((error) => {
+              console.error("Resume update check failed:", error)
+            })
+          }
+        }
+        powerMonitor.on("resume", cliplyApp.resumeUpdateHandler)
+      }
     })
 
     return controller
