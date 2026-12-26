@@ -761,7 +761,14 @@ class CliplyApp {
 }
 
 // Importing the class for checks must not start a second app or quit Electron.
-if (require.main === module) {
+// In Electron 45+, browser_init / default_app ESM bootstrap sets require.main
+// to the internal "electron" module and loads the app entry with module.parent === null.
+const isDirectMainEntry =
+  require.main === module ||
+  (Boolean(process.versions.electron) &&
+    (module.parent == null || module.parent.id === "electron"))
+
+if (isDirectMainEntry) {
   require("./services/local-media/preview").registerMediaScheme(require("electron").protocol)
   const gotTheLock = app.requestSingleInstanceLock()
 

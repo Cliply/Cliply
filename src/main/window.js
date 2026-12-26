@@ -103,8 +103,9 @@ function createWindow(cliplyApp) {
   // show window when ready
   cliplyApp.mainWindow.once("ready-to-show", () => {
     cliplyApp.mainWindow.show()
+    cliplyApp.mainWindow.focus?.()
 
-    if (isDev) {
+    if (isDev && process.env.CLIPLY_OPEN_DEVTOOLS === "1") {
       cliplyApp.mainWindow.webContents.openDevTools()
     }
   })
