@@ -257,6 +257,17 @@ Only perform this sequence when the user requests an actual app release:
    present, then creates the GitHub release with installers, update metadata and
    generated notes, marking it latest. A rerun is therefore also a publishing
    action that can replace an existing release.
+6. Two optional, non-blocking post-release jobs (`update-homebrew-tap` and
+   `update-winget`) run after `create-release` succeeds:
+   - `update-homebrew-tap` uses [`scripts/update-homebrew-cask.js`](../scripts/update-homebrew-cask.js)
+     to bump `version` and `sha256` in `Cliply/homebrew-tap` (`Casks/cliply.rb`).
+     Requires the `HOMEBREW_TAP_TOKEN` repository secret (a fine-grained PAT with
+     `Contents: Read and write` on `Cliply/homebrew-tap`).
+   - `update-winget` uses `vedantmgoyal9/winget-releaser@v2` to open a version
+     update PR for `Cliply.Cliply` on `microsoft/winget-pkgs`. Requires the
+     `WINGET_TOKEN` repository secret (a classic PAT with `public_repo` scope).
+   - If either secret is absent, that job logs a notice and skips cleanly without
+     failing the release.
 
 Do not use [`create-update-files.js`](../scripts/create-update-files.js) as a
 substitute for genuine builder output. It can create placeholder metadata for

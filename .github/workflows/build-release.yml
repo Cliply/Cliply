@@ -174,6 +174,10 @@ jobs:
   create-release:
     needs: [build-macos, build-windows, build-linux]
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.info.outputs.tag }}
+      version: ${{ needs.build-macos.outputs.app_version }}
+      dmg_sha256: ${{ steps.dmg_hash.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -215,6 +219,17 @@ jobs:
       - name: List downloaded artifacts
         run: find artifacts -type f
 
+      - name: Compute macOS DMG SHA-256
+        id: dmg_hash
+        run: |
+          DMG=$(find artifacts/macos -type f -name "*.dmg" | head -n 1)
+          if [ -z "$DMG" ]; then
+            echo "::error::No macOS DMG found in artifacts/macos"
+            exit 1
+          fi
+          SHA=$(sha256sum "$DMG" | awk '{print $1}')
+          echo "sha256=$SHA" >> "$GITHUB_OUTPUT"
+
       - name: Verify update manifests and attached files
         run: node scripts/verify-release-artifacts.js artifacts
 
@@ -250,3 +265,82 @@ jobs:
             "${FILES[@]}"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  update-homebrew-tap:
+    needs: [create-release]
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Check Homebrew tap token
+        id: check_token
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [ -z "$HOMEBREW_TAP_TOKEN" ]; then
+            echo "::notice::Skipping Homebrew tap update: add the HOMEBREW_TAP_TOKEN repository secret (fine-grained PAT with Contents write on Cliply/homebrew-tap) to enable automatic cask bumps."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout Cliply scripts
+        if: steps.check_token.outputs.enabled == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.create-release.outputs.tag }}
+          path: cliply
+
+      - name: Checkout Cliply/homebrew-tap
+        if: steps.check_token.outputs.enabled == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: Cliply/homebrew-tap
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          path: homebrew-tap
+
+      - name: Update Casks/cliply.rb and push
+        if: steps.check_token.outputs.enabled == 'true'
+        env:
+          RELEASE_VERSION: ${{ needs.create-release.outputs.version }}
+          DMG_SHA256: ${{ needs.create-release.outputs.dmg_sha256 }}
+        run: |
+          node cliply/scripts/update-homebrew-cask.js \
+            --file homebrew-tap/Casks/cliply.rb \
+            --version "$RELEASE_VERSION" \
+            --sha256 "$DMG_SHA256"
+          cd homebrew-tap
+          if git diff --quiet Casks/cliply.rb; then
+            echo "Homebrew cask already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/cliply.rb
+          git commit -m "chore: bump cliply to ${RELEASE_VERSION}"
+          git push origin main
+
+  update-winget:
+    needs: [create-release]
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Check winget token
+        id: check_token
+        env:
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          if [ -z "$WINGET_TOKEN" ]; then
+            echo "::notice::Skipping winget update: add the WINGET_TOKEN repository secret (classic PAT with public_repo scope) to enable automatic microsoft/winget-pkgs PRs."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish new version to microsoft/winget-pkgs
+        if: steps.check_token.outputs.enabled == 'true'
+        uses: vedantmgoyal9/winget-releaser@v2
+        with:
+          identifier: Cliply.Cliply
+          installers-regex: '^Cliply\.Setup\..*\.exe$'
+          release-tag: ${{ needs.create-release.outputs.tag }}
+          token: ${{ secrets.WINGET_TOKEN }}
