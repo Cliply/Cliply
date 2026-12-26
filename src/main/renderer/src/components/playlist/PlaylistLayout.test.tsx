@@ -133,7 +133,7 @@ const sentDownloadId = () =>
   mocks.downloadPlaylist.mock.calls[0][0].download_id as string
 
 const start = async () => {
-  fireEvent.click(screen.getByRole("button", { name: /^Download 3 videos$/ }))
+  fireEvent.click(screen.getByRole("button", { name: /^download 3 videos$/ }))
   await waitFor(() => expect(mocks.downloadPlaylist).toHaveBeenCalled())
 }
 
@@ -164,7 +164,7 @@ describe("the whole screen, end to end", () => {
     expect(screen.getAllByRole("checkbox")).toHaveLength(3)
     expect(screen.getByText("3 of 3 selected")).toBeDefined()
     expect(
-      screen.getByRole("button", { name: "Download 3 videos" })
+      screen.getByRole("button", { name: "download 3 videos" })
     ).toBeDefined()
   })
 
@@ -173,7 +173,7 @@ describe("the whole screen, end to end", () => {
     render(<PlaylistLayout />, { wrapper })
 
     expect(
-      screen.getByText(/Showing the first 3 of 5,283 videos/)
+      screen.getByText(/showing the first 3 of 5,283 videos/)
     ).toBeDefined()
   })
 
@@ -194,7 +194,7 @@ describe("the whole screen, end to end", () => {
     })
 
     expect(screen.queryAllByRole("checkbox")).toHaveLength(0)
-    expect(screen.getByText("Video 1 of 3")).toBeDefined()
+    expect(screen.getByText("video 1 of 3")).toBeDefined()
     expect(screen.getByText(en["playlist.thisVideo"])).toBeDefined()
     expect(within(rowFor(1)).getByText("62%")).toBeDefined()
     expect(within(rowFor(2)).getByText(en["playlist.rowQueued"])).toBeDefined()
@@ -240,7 +240,7 @@ describe("the whole screen, end to end", () => {
     expect(
       screen.getByText("1 of 3 videos saved, 1 already downloaded, 1 skipped.")
     ).toBeDefined()
-    expect(screen.getByText(/Not saved: "video 3"\./)).toBeDefined()
+    expect(screen.getByText(/not saved: "video 3"\./)).toBeDefined()
 
     // the height this one really came down at, under a 1080p ceiling
     expect(within(rowFor(1)).getByText("saved · 720p")).toBeDefined()
@@ -253,7 +253,7 @@ describe("the whole screen, end to end", () => {
       screen.getByRole("button", { name: en["toast.openFolder"] })
     ).toBeDefined()
     expect(
-      screen.getByRole("button", { name: "Retry the 1 that failed" })
+      screen.getByRole("button", { name: "retry the 1 that failed" })
     ).toBeDefined()
     expect(
       screen.getByRole("button", { name: en["playlist.downloadAgain"] })
@@ -293,7 +293,7 @@ describe("the whole screen, end to end", () => {
     })
 
     await waitFor(() =>
-      expect(screen.getByText(/Videos already saved are kept/)).toBeDefined()
+      expect(screen.getByText(/videos already saved are kept/)).toBeDefined()
     )
 
     // nothing is claimed about what it saved until the run says so
@@ -363,7 +363,7 @@ describe("the whole screen, end to end", () => {
     ).toBeDefined()
     expect(within(rowFor(2)).getByText(en["playlist.rowReused"])).toBeDefined()
     // three rows the user already has, and nothing to retry
-    expect(screen.queryByRole("button", { name: /Retry/ })).toBeNull()
+    expect(screen.queryByRole("button", { name: /retry/i })).toBeNull()
   })
 
   /**
@@ -396,7 +396,7 @@ describe("the whole screen, end to end", () => {
       within(rowFor(2)).getByText(en["playlist.rowNotSaved"])
     ).toBeDefined()
     expect(
-      screen.getByRole("button", { name: "Retry the 2 that failed" })
+      screen.getByRole("button", { name: "retry the 2 that failed" })
     ).toBeDefined()
   })
 
@@ -437,7 +437,7 @@ describe("the whole screen, end to end", () => {
     expect(screen.queryByText("3 of 3 videos saved.")).toBeNull()
     expect(screen.getAllByRole("checkbox")).toHaveLength(2)
     expect(
-      screen.getByRole("button", { name: "Download 2 videos" })
+      screen.getByRole("button", { name: "download 2 videos" })
     ).toBeDefined()
   })
 
@@ -469,7 +469,7 @@ describe("the whole screen, end to end", () => {
     expect(
       screen.getByRole("button", { name: en["playlist.cancelRemaining"] })
     ).toBeDefined()
-    expect(screen.getByText("Video 1 of 3")).toBeDefined()
+    expect(screen.getByText("video 1 of 3")).toBeDefined()
     expect(within(rowFor(1)).getByText("60%")).toBeDefined()
 
     // and it is still the run that answers, not a stranded one
@@ -513,7 +513,7 @@ describe("the whole screen, end to end", () => {
     expect(screen.getByText("Another list")).toBeDefined()
     expect(screen.queryByText(en["playlist.failed"])).toBeNull()
     expect(
-      screen.getByRole("button", { name: "Download 3 videos" })
+      screen.getByRole("button", { name: "download 3 videos" })
     ).toBeDefined()
   })
 

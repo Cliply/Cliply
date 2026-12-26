@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => ({
   clearHistory: vi.fn(),
   cancelDownload: vi.fn(),
   openDownloadFolder: vi.fn(),
+  openDownload: vi.fn(),
   stage: vi.fn(),
   showDownloadErrorToast: vi.fn(),
   successToast: vi.fn()
@@ -61,7 +62,8 @@ vi.mock("@/lib/api", () => ({
     clearHistory: () => mocks.clearHistory(),
     removeHistory: () => Promise.resolve(snapshot())
   },
-  systemApi: { openDownloadFolder: mocks.openDownloadFolder }
+  systemApi: { openDownloadFolder: mocks.openDownloadFolder },
+  mediaApi: { openDownload: mocks.openDownload }
 }))
 
 vi.mock("@/lib/stores/reportStore", () => ({
@@ -458,7 +460,22 @@ describe("the list, and the events over it", () => {
 })
 
 describe("terminal outcomes", () => {
-  test("a completion toasts once, names the file and offers the folder", async () => {
+  test("a completion toasts once for 8s, names the file, and offers both Open Folder and 1-click Format", async () => {
+    mocks.openDownload.mockResolvedValueOnce({
+      cancelled: false,
+      source: {
+        schemaVersion: 1,
+        sourceId: "11111111-1111-4111-8111-111111111111",
+        filename: "clip.mp4",
+        bytes: 1024,
+        duration: 5,
+        startTime: 0,
+        formatNames: ["mp4"],
+        streams: [{ index: 0, type: "video", codec: "h264", disposition: {} }],
+        chapterCount: 0,
+        capabilities: {}
+      }
+    })
     await mount()
     store().add(row())
 
@@ -469,10 +486,19 @@ describe("terminal outcomes", () => {
       en["download.videoCompleted"]
     )
     expect(mocks.successToast.mock.calls[0][1]).toMatchObject({
+      duration: 8000,
       description: en["download.saved"].replace("{filename}", "clip.mp4")
     })
     mocks.successToast.mock.calls[0][1].action.onClick()
     expect(mocks.openDownloadFolder).toHaveBeenCalledTimes(1)
+
+    expect(mocks.successToast.mock.calls[0][1].cancel.label).toBe(
+      en["media.formatAction"]
+    )
+    await act(async () => {
+      mocks.successToast.mock.calls[0][1].cancel.onClick()
+    })
+    expect(mocks.openDownload).toHaveBeenCalledWith("d1")
 
     expect(mocks.showDownloadErrorToast).not.toHaveBeenCalled()
     expect(mocks.stage).not.toHaveBeenCalled()

@@ -77,7 +77,8 @@ export interface EditRange {
 }
 
 export type ConvertPreset = "mp4" | "hevc" | "av1" | "webm" | "prores" | "mov" | "mkv"
-export type CompressTargetMb = 10 | 25 | 50 | 100 | null
+export type CompressTargetMb = number | null
+export type CompressQuality = "light" | "balanced" | "max"
 export type AudioOutputFormat = "mp3" | "m4a" | "wav" | "flac" | "opus"
 export type GifPreset = "crisp" | "compact" | "hd"
 export type MaxResolutionHeight = 2160 | 1440 | 1080 | 720 | 480 | null
@@ -99,6 +100,7 @@ export interface CompressExportRequest {
   operation: "compress"
   sourceId: string
   targetMb: CompressTargetMb
+  quality?: CompressQuality
   trim?: EditRange | null
   mute?: boolean
   preferHardware?: boolean

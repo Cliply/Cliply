@@ -4,15 +4,20 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useT } from "@/lib/i18n"
 import {
   audioStreams,
+  computeCompressTargetBounds,
   defaultAudioStream,
+  displaySize,
   effectiveTrim,
   estimateCompressionPreview,
   formatBytes,
   isSmartCopyConvert,
+  MAX_CUSTOM_TARGET_MB,
+  parseStreamFps,
   primaryVideo
 } from "@/lib/local-media-format"
 import type {
   AudioOutputFormat,
+  CompressQuality,
   CompressTargetMb,
   ConvertPreset,
   FormatTab,
@@ -30,10 +35,11 @@ import {
 } from "@/lib/stores/localExportStore"
 import { cn } from "@/lib/utils"
 import { Cpu, FileVideo, Minimize2, Music2, Sparkles, VolumeX, Zap } from "lucide-react"
-import type { ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { ExportStatus } from "./LocalExportStatus"
 
 const TAB_ORDER: readonly FormatTab[] = ["convert", "compress", "audio", "gif"]
+const PRESET_MB_VALUES = [10, 25, 50] as const
 
 function MuteAudioToggle({
   name,
@@ -114,6 +120,7 @@ export function UnifiedFormatCard({
   const maxFps = useLocalExport((s) => s.maxFps)
   const mute = useLocalExport((s) => s.mute)
   const compressTargetMb = useLocalExport((s) => s.compressTargetMb)
+  const compressQuality = useLocalExport((s) => s.compressQuality)
   const audioFormat = useLocalExport((s) => s.audioFormat)
   const audioStreamIndex = useLocalExport((s) => s.audioStreamIndex)
   const gifPreset = useLocalExport((s) => s.gifPreset)
@@ -134,23 +141,92 @@ export function UnifiedFormatCard({
     capabilityUnavailable && tabCapability?.reason === "FORMAT_DURATION_UNKNOWN"
 
   const smartCopy = hasVideo && isSmartCopyConvert(source, convertPreset, trim, maxHeight, maxFps, mute)
+  const compressBounds = computeCompressTargetBounds(source, trim, mute)
   const compressPreview = hasVideo
     ? estimateCompressionPreview(source, compressTargetMb, trim, mute)
     : null
+  const videoDims = displaySize(video)
+  const rawFps = parseStreamFps(video)
+  const autoCapHeight = compressQuality === "max" ? 720 : 1080
+  const autoCapFps = compressQuality === "max" ? 30 : 60
+  const balancedHeight = videoDims
+    ? Math.max(2, Math.round(Math.min(videoDims.height, autoCapHeight) / 2) * 2)
+    : autoCapHeight
+  const balancedFps = rawFps ? Math.min(Math.round(rawFps), autoCapFps) : autoCapFps
+
+  const [customMbInput, setCustomMbInput] = useState<string>(() =>
+    compressTargetMb != null &&
+    !(PRESET_MB_VALUES as readonly number[]).includes(compressTargetMb)
+      ? String(compressTargetMb)
+      : ""
+  )
+
+  const clampCustomMb = (raw: number): number => {
+    const upper =
+      compressBounds.maxMb != null
+        ? Math.min(compressBounds.maxMb, MAX_CUSTOM_TARGET_MB)
+        : MAX_CUSTOM_TARGET_MB
+    return Math.max(compressBounds.minMb, Math.min(raw, upper))
+  }
+
+  const isTargetMbAllowed = (mb: number): boolean =>
+    compressBounds.canTargetSize &&
+    mb >= compressBounds.minMb &&
+    (compressBounds.maxMb == null || mb <= compressBounds.maxMb)
+
+  useEffect(() => {
+    setCustomMbInput("")
+  }, [source.sourceId])
+
+  // Keep selected target honest whenever trim or mute shifts the physical bounds.
+  useEffect(() => {
+    if (compressTargetMb == null) return
+    if (!compressBounds.canTargetSize) {
+      setCustomMbInput("")
+      useLocalExport.setState({ compressTargetMb: null })
+      return
+    }
+    const isPreset = (PRESET_MB_VALUES as readonly number[]).includes(compressTargetMb)
+    const allowed =
+      compressTargetMb >= compressBounds.minMb &&
+      (compressBounds.maxMb == null || compressTargetMb <= compressBounds.maxMb)
+    if (allowed) {
+      if (!isPreset) setCustomMbInput(String(compressTargetMb))
+      return
+    }
+    if (isPreset) {
+      useLocalExport.setState({ compressTargetMb: null })
+      return
+    }
+    const upper =
+      compressBounds.maxMb != null
+        ? Math.min(compressBounds.maxMb, MAX_CUSTOM_TARGET_MB)
+        : MAX_CUSTOM_TARGET_MB
+    const clamped = Math.max(compressBounds.minMb, Math.min(compressTargetMb, upper))
+    setCustomMbInput(
+      (PRESET_MB_VALUES as readonly number[]).includes(clamped) ? "" : String(clamped)
+    )
+    useLocalExport.setState({ compressTargetMb: clamped })
+  }, [
+    compressBounds.canTargetSize,
+    compressBounds.maxMb,
+    compressBounds.minMb,
+    compressTargetMb
+  ])
 
   const convertOptions: { value: ConvertPreset; label: string }[] = [
-    { value: "mp4", label: `${t("media.preset.mp4")} — ${t("media.preset.mp4Detail")}` },
-    { value: "hevc", label: `${t("media.preset.hevc")} — ${t("media.preset.hevcDetail")}` },
-    { value: "av1", label: `${t("media.preset.av1")} — ${t("media.preset.av1Detail")}` },
-    { value: "webm", label: `${t("media.preset.webm")} — ${t("media.preset.webmDetail")}` },
-    { value: "prores", label: `${t("media.preset.prores")} — ${t("media.preset.proresDetail")}` },
-    { value: "mkv", label: `${t("media.preset.mkv")} — ${t("media.preset.mkvDetail")}` },
-    { value: "mov", label: `${t("media.preset.mov")} — ${t("media.preset.movDetail")}` }
+    { value: "mp4", label: `${t("media.preset.mp4")} · ${t("media.preset.mp4Detail")}` },
+    { value: "hevc", label: `${t("media.preset.hevc")} · ${t("media.preset.hevcDetail")}` },
+    { value: "av1", label: `${t("media.preset.av1")} · ${t("media.preset.av1Detail")}` },
+    { value: "webm", label: `${t("media.preset.webm")} · ${t("media.preset.webmDetail")}` },
+    { value: "prores", label: `${t("media.preset.prores")} · ${t("media.preset.proresDetail")}` },
+    { value: "mkv", label: `${t("media.preset.mkv")} · ${t("media.preset.mkvDetail")}` },
+    { value: "mov", label: `${t("media.preset.mov")} · ${t("media.preset.movDetail")}` }
   ]
 
   const resolutionOptions: { value: string; label: string }[] = [
     { value: "original", label: t("media.keepOriginal") },
-    { value: "2160", label: "4K (2160p)" },
+    { value: "2160", label: "4k (2160p)" },
     { value: "1440", label: "1440p" },
     { value: "1080", label: "1080p" },
     { value: "720", label: "720p" },
@@ -178,14 +254,36 @@ export function UnifiedFormatCard({
     { value: "hd", label: t("media.gif.hd") }
   ]
 
-  const sizePills: { value: CompressTargetMb; title: string; sub: string }[] = [
-    { value: 10, title: t("media.size10"), sub: t("media.size10Sub") },
-    { value: 25, title: t("media.size25"), sub: t("media.size25Sub") },
-    { value: 50, title: t("media.size50"), sub: t("media.size50Sub") },
-    { value: null, title: t("media.sizeBalanced"), sub: t("media.sizeBalancedSub") }
+  const qualityTiers: { value: CompressQuality; title: string; sub: string }[] = [
+    { value: "light", title: t("media.qualityLight"), sub: t("media.qualityLightSub") },
+    { value: "balanced", title: t("media.sizeBalanced"), sub: t("media.sizeBalancedSub") },
+    { value: "max", title: t("media.qualityMax"), sub: t("media.qualityMaxSub") }
   ]
 
-  const buildRequest = (): LocalExportRequest => {
+  const sizePills: { value: 10 | 25 | 50; title: string }[] = [
+    { value: 10, title: t("media.size10") },
+    { value: 25, title: t("media.size25") },
+    { value: 50, title: t("media.size50") }
+  ]
+
+  const commitCustomMb = (): CompressTargetMb => {
+    const trimmed = customMbInput.trim()
+    if (!trimmed) return compressTargetMb
+    const parsed = Number(trimmed)
+    if (!Number.isFinite(parsed) || parsed <= 0 || !compressBounds.canTargetSize) {
+      setCustomMbInput("")
+      useLocalExport.setState({ compressTargetMb: null })
+      return null
+    }
+    const clamped = clampCustomMb(Math.round(parsed))
+    setCustomMbInput(
+      (PRESET_MB_VALUES as readonly number[]).includes(clamped) ? "" : String(clamped)
+    )
+    useLocalExport.setState({ compressTargetMb: clamped })
+    return clamped
+  }
+
+  const buildRequest = (overrideTargetMb?: CompressTargetMb): LocalExportRequest => {
     const trimPayload = trimWindow.trimmed
       ? { start: trimWindow.start, end: trimWindow.end }
       : null
@@ -201,10 +299,13 @@ export function UnifiedFormatCard({
       }
     }
     if (tab === "compress") {
+      const targetMb =
+        overrideTargetMb !== undefined ? overrideTargetMb : compressTargetMb
       return {
         operation: "compress",
         sourceId: source.sourceId,
-        targetMb: compressTargetMb,
+        targetMb,
+        ...(targetMb == null ? { quality: compressQuality } : {}),
         trim: trimPayload,
         mute
       }
@@ -228,12 +329,12 @@ export function UnifiedFormatCard({
 
   const convertExt =
     convertPreset === "prores" || convertPreset === "mov"
-      ? "MOV"
+      ? "mov"
       : convertPreset === "webm"
-        ? "WEBM"
+        ? "webm"
         : convertPreset === "mkv"
-          ? "MKV"
-          : "MP4"
+          ? "mkv"
+          : "mp4"
 
   const gifTooLong = trimWindow.duration > 120
   const activeTabIndex = Math.max(0, TAB_ORDER.indexOf(tab))
@@ -401,33 +502,177 @@ export function UnifiedFormatCard({
             {t("media.compressIntro")}
           </p>
 
-          <div className="space-y-2">
-            <span id="target-size-label" className="text-xs font-medium text-slate-700 dark:text-slate-300">
-              {t("media.targetSize")}
-            </span>
-            <div role="radiogroup" aria-labelledby="target-size-label" className="grid grid-cols-2 gap-2">
-              {sizePills.map((pill) => {
-                const selected = compressTargetMb === pill.value
-                return (
-                  <button
-                    key={String(pill.value)}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    disabled={disabled}
-                    onClick={() => useLocalExport.setState({ compressTargetMb: pill.value })}
-                    className={cn(
-                      "flex touch-manipulation flex-col items-start rounded-xl border-2 px-3 py-2 text-left transition-[transform,border-color,background-color] duration-150 ease-snappy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 active:scale-[0.98] motion-reduce:transition-none disabled:opacity-40",
-                      selected
+          <div
+            role="radiogroup"
+            aria-label={t("media.targetSize")}
+            className="space-y-3"
+          >
+            {/* Row 1: Auto quality tiers (1-pass fast GPU, works for any video length) */}
+            <div className="space-y-1.5">
+              <span className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                {t("media.autoQuality")}
+              </span>
+              <div className="grid grid-cols-3 gap-2">
+                {qualityTiers.map((tier) => {
+                  const selected =
+                    compressTargetMb === null && compressQuality === tier.value
+                  return (
+                    <button
+                      key={tier.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      disabled={disabled}
+                      onClick={() => {
+                        setCustomMbInput("")
+                        useLocalExport.setState({
+                          compressTargetMb: null,
+                          compressQuality: tier.value
+                        })
+                      }}
+                      className={cn(
+                        "flex touch-manipulation flex-col items-start rounded-xl border-2 px-2.5 py-2 text-left transition-[transform,border-color,background-color] duration-150 ease-snappy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 active:scale-[0.98] motion-reduce:transition-none disabled:opacity-40",
+                        selected
+                          ? "border-cyan-600 bg-cyan-50/90 text-slate-900 dark:border-cyan-400 dark:bg-cyan-950/40 dark:text-white"
+                          : "border-slate-200/70 bg-white/70 text-slate-700 hover:border-slate-300 dark:border-slate-700/60 dark:bg-slate-900/40 dark:text-slate-300"
+                      )}
+                    >
+                      <span className="font-mono text-xs font-normal">
+                        {tier.title}
+                      </span>
+                      <span className="text-[10px] leading-tight text-slate-500 dark:text-slate-400">
+                        {tier.sub}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            {/* Row 2: Exact size (2-pass target MB strip: 10 mb · 25 mb · 50 mb · custom mb) */}
+            <div className="space-y-1.5">
+              <span className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                {t("media.exactSize")}
+              </span>
+              <div className="grid grid-cols-4 gap-2">
+                {sizePills.map((pill) => {
+                  const allowed = isTargetMbAllowed(pill.value)
+                  const selected = compressTargetMb === pill.value
+                  const unavailableReason = !allowed
+                    ? pill.value < compressBounds.minMb
+                      ? t("media.targetTooSmallForLength", { min: compressBounds.minMb })
+                      : compressBounds.sourceBytes != null
+                        ? t("media.targetLargerThanSource", {
+                            size: formatBytes(compressBounds.sourceBytes)
+                          })
+                        : undefined
+                    : undefined
+
+                  return (
+                    <button
+                      key={pill.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      disabled={disabled || !allowed}
+                      title={unavailableReason}
+                      onClick={() => {
+                        setCustomMbInput("")
+                        useLocalExport.setState({ compressTargetMb: pill.value })
+                      }}
+                      className={cn(
+                        "flex h-10 touch-manipulation items-center justify-center rounded-xl border-2 px-2 font-mono text-xs font-semibold tabular-nums transition-[transform,border-color,background-color] duration-150 ease-snappy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 active:scale-[0.98] motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-35",
+                        selected
+                          ? "border-cyan-600 bg-cyan-50/90 text-slate-900 dark:border-cyan-400 dark:bg-cyan-950/40 dark:text-white"
+                          : "border-slate-200/70 bg-white/70 text-slate-700 hover:border-slate-300 dark:border-slate-700/60 dark:bg-slate-900/40 dark:text-slate-300"
+                      )}
+                    >
+                      {pill.title}
+                    </button>
+                  )
+                })}
+
+                {/* Compact custom MB input */}
+                <label
+                  title={
+                    !compressBounds.canTargetSize && compressBounds.sourceBytes != null
+                      ? t("media.targetLargerThanSource", {
+                          size: formatBytes(compressBounds.sourceBytes)
+                        })
+                      : compressBounds.maxMb != null
+                        ? t("media.compressRangeHint", {
+                            min: compressBounds.minMb,
+                            max: compressBounds.maxMb
+                          })
+                        : t("media.compressMinHint", { min: compressBounds.minMb })
+                  }
+                  className={cn(
+                    "flex h-10 items-center justify-between gap-1 rounded-xl border-2 px-2.5 font-mono text-xs tabular-nums transition-[border-color,background-color] duration-150 focus-within:border-cyan-600 focus-within:ring-2 focus-within:ring-cyan-500/40 dark:focus-within:border-cyan-400",
+                    !compressBounds.canTargetSize || disabled
+                      ? "cursor-not-allowed border-slate-200/60 bg-white/40 opacity-35 dark:border-slate-700/50 dark:bg-slate-900/30"
+                      : compressTargetMb != null &&
+                          !(PRESET_MB_VALUES as readonly number[]).includes(compressTargetMb)
                         ? "border-cyan-600 bg-cyan-50/90 text-slate-900 dark:border-cyan-400 dark:bg-cyan-950/40 dark:text-white"
                         : "border-slate-200/70 bg-white/70 text-slate-700 hover:border-slate-300 dark:border-slate-700/60 dark:bg-slate-900/40 dark:text-slate-300"
-                    )}
-                  >
-                    <span className="font-mono text-xs font-semibold tabular-nums">{pill.title}</span>
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400">{pill.sub}</span>
-                  </button>
-                )
-              })}
+                  )}
+                >
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    aria-label={t("media.customSizeLabel")}
+                    placeholder={t("media.customSizePlaceholder")}
+                    disabled={disabled || !compressBounds.canTargetSize}
+                    value={customMbInput}
+                    onChange={(event) => {
+                      const digits = event.target.value.replace(/[^\d]/g, "").slice(0, 4)
+                      setCustomMbInput(digits)
+                      if (!digits) {
+                        if (
+                          compressTargetMb != null &&
+                          !(PRESET_MB_VALUES as readonly number[]).includes(compressTargetMb)
+                        ) {
+                          useLocalExport.setState({ compressTargetMb: null })
+                        }
+                        return
+                      }
+                      const parsed = Number(digits)
+                      if (Number.isFinite(parsed) && isTargetMbAllowed(parsed)) {
+                        useLocalExport.setState({ compressTargetMb: parsed })
+                      }
+                    }}
+                    onBlur={() => {
+                      commitCustomMb()
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault()
+                        commitCustomMb()
+                      }
+                    }}
+                    className="min-w-0 w-full bg-transparent font-semibold outline-none placeholder:font-normal placeholder:text-slate-400 disabled:cursor-not-allowed dark:placeholder:text-slate-500"
+                  />
+                  {customMbInput && (
+                    <span className="shrink-0 text-[10px] text-slate-500 dark:text-slate-400">
+                      {t("media.customSizeUnit")}
+                    </span>
+                  )}
+                </label>
+              </div>
+
+              {(!compressBounds.canTargetSize || compressBounds.minMb > 10) && (
+                <p className="px-0.5 font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+                  {!compressBounds.canTargetSize && compressBounds.sourceBytes != null
+                    ? t("media.compressAlreadySmall", {
+                        size: formatBytes(compressBounds.sourceBytes)
+                      })
+                    : compressBounds.maxMb != null
+                      ? t("media.compressRangeHint", {
+                          min: compressBounds.minMb,
+                          max: compressBounds.maxMb
+                        })
+                      : t("media.compressMinHint", { min: compressBounds.minMb })}
+                </p>
+              )}
             </div>
           </div>
 
@@ -441,7 +686,7 @@ export function UnifiedFormatCard({
             />
           )}
 
-          {compressPreview && (
+          {compressPreview ? (
             <div
               aria-live="polite"
               className="space-y-1.5 rounded-xl border border-slate-200/60 bg-slate-50/80 px-3 py-2 font-mono text-[11px] tabular-nums text-slate-600 dark:border-slate-700/50 dark:bg-slate-900/40 dark:text-slate-300"
@@ -460,6 +705,21 @@ export function UnifiedFormatCard({
                 </p>
               )}
             </div>
+          ) : (
+            hasVideo && (
+              <div
+                aria-live="polite"
+                className="flex items-center gap-2 rounded-xl border border-slate-200/60 bg-slate-50/80 px-3 py-2 font-mono text-[11px] tabular-nums text-slate-600 dark:border-slate-700/50 dark:bg-slate-900/40 dark:text-slate-300"
+              >
+                <Cpu className="size-3.5 shrink-0 text-cyan-600 dark:text-cyan-400" aria-hidden="true" />
+                <span>
+                  {t("media.compressBalancedBadge", {
+                    height: balancedHeight,
+                    fps: balancedFps
+                  })}
+                </span>
+              </div>
+            )
           )}
 
           <CapabilityNotice
@@ -469,7 +729,12 @@ export function UnifiedFormatCard({
 
           <ExportPrimaryButton
             disabled={disabled || !hasVideo || capabilityUnavailable}
-            onClick={() => void localExportActions.exportNow(buildRequest())}
+            onClick={() => {
+              const resolvedTarget = customMbInput.trim()
+                ? commitCustomMb()
+                : compressTargetMb
+              void localExportActions.exportNow(buildRequest(resolvedTarget))
+            }}
           >
             {t("media.exportCtaCompress")}
           </ExportPrimaryButton>
@@ -510,7 +775,7 @@ export function UnifiedFormatCard({
                       value: String(tr.index),
                       label: [
                         `#${tr.index}`,
-                        tr.codec?.toUpperCase(),
+                        tr.codec?.toLowerCase(),
                         tr.language,
                         tr.title
                       ]
@@ -532,7 +797,7 @@ export function UnifiedFormatCard({
                 disabled={disabled || capabilityUnavailable}
                 onClick={() => void localExportActions.exportNow(buildRequest())}
               >
-                {t("media.exportCtaAudio", { ext: audioFormat.toUpperCase() })}
+                {t("media.exportCtaAudio", { ext: audioFormat.toLowerCase() })}
               </ExportPrimaryButton>
             </>
           )}

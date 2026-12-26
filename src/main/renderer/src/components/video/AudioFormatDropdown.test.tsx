@@ -18,9 +18,9 @@ describe("the audio menu", () => {
     openMenu()
 
     expect(rows().map((row) => row.textContent)).toEqual([
-      "MP3Converted · plays everywhere",
+      "MP3converted · plays everywhere",
       "M4AAAC · converted",
-      "OriginalSource quality, no re-encode · usually WEBM/Opus"
+      "originalsource quality, no re-encode · usually WEBM/Opus"
     ])
   })
 
@@ -34,7 +34,7 @@ describe("the audio menu", () => {
     render(<AudioFormatDropdown isVisible />)
     openMenu()
 
-    fireEvent.click(screen.getByRole("button", { name: /Original/ }))
+    fireEvent.click(screen.getByRole("button", { name: /original/ }))
 
     expect(useYouTubeStore.getState().selectedAudioMode).toBe("original")
   })

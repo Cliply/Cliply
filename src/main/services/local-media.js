@@ -9,6 +9,9 @@ const { LocalExport } = require("./local-media/export")
 const { isLocalAbsolutePath } = require("./local-media/export-output")
 const { primaryVideoStream, primaryAudioStream } = require("./local-media/media-rules")
 const { HardwareAccelerator } = require("./local-media/hw-accel")
+const { durationBucket, fileSizeBucket } = require("../utils/analytics-helpers")
+
+const SILENT_OPEN_ERRORS = new Set(["CANCELLED", "CLOSED", "BUSY", "EXPORT_BUSY"])
 
 // Excludes ctimeNs because macOS Finder / NSOpenPanel / Spotlight routinely write
 // extended attributes (com.apple.lastuseddate#PS, com.apple.macl) onto recently
@@ -95,6 +98,7 @@ class LocalMediaService {
     resolveProbe = resolveFfprobe,
     runProbe = startProbe,
     hardware = new HardwareAccelerator(),
+    onTrack = null,
     exportOptions = {}
   } = {}) {
     this.selectFile = selectFile
@@ -102,12 +106,14 @@ class LocalMediaService {
     this.resolveProbe = resolveProbe
     this.runProbe = runProbe
     this.hardware = hardware
+    this.onTrack = typeof onTrack === "function" ? onTrack : null
     this.source = null
     this.sourceError = null
     this.pending = null
     this.frozen = false
     this.exports = new LocalExport({
       hardware,
+      onTrack: this.onTrack,
       ...exportOptions,
       getSource: () => this.source,
       validateSource: assertUnchanged,
@@ -124,15 +130,35 @@ class LocalMediaService {
     })
   }
 
+  track(event, properties) {
+    if (!this.onTrack) return
+    try {
+      this.onTrack(event, properties)
+    } catch {
+      /* telemetry never interrupts local media inspection */
+    }
+  }
+
+  trackOpenFailure(entrypoint, error) {
+    const code = error instanceof MediaError ? error.code : "PROBE_FAILED"
+    if (SILENT_OPEN_ERRORS.has(code)) return
+    this.track("local_media_open_failed", {
+      entrypoint,
+      local_error_code: code
+    })
+  }
+
   open() {
-    return this._openWithSelector(() => this.selectFile())
+    return this._openWithSelector(() => this.selectFile(), "picker")
   }
 
   // Only reachable via preload's webUtils.getPathForFile(file) on a genuine
   // Chromium drag-and-drop File object, or verified completed download lookup.
   async openDropped(droppedPath) {
     if (!droppedPath || typeof droppedPath !== "string") {
-      throw new MediaError("SOURCE_INVALID")
+      const error = new MediaError("SOURCE_INVALID")
+      this.trackOpenFailure("drop", error)
+      throw error
     }
     // Guard against an outbound OS file drag of the just-exported output being
     // accidentally released over the Cliply window while a source is open.
@@ -150,20 +176,22 @@ class LocalMediaService {
         }
       }
     }
-    return this._openWithSelector(async () => droppedPath)
+    return this._openWithSelector(async () => droppedPath, "drop")
   }
 
   openDownload(downloadId) {
     if (!this.resolveDownloadFile) {
-      return Promise.reject(new MediaError("DOWNLOAD_FILE_MISSING"))
+      const error = new MediaError("DOWNLOAD_FILE_MISSING")
+      this.trackOpenFailure("download_bridge", error)
+      return Promise.reject(error)
     }
     if (typeof downloadId !== "string" || !downloadId.trim() || downloadId.length > 200) {
       return Promise.reject(new MediaError("REQUEST_INVALID"))
     }
-    return this._openWithSelector(() => this.resolveDownloadFile(downloadId))
+    return this._openWithSelector(() => this.resolveDownloadFile(downloadId), "download_bridge")
   }
 
-  _openWithSelector(choosePath) {
+  _openWithSelector(choosePath, entrypoint = "picker") {
     if (this.frozen) return Promise.reject(new MediaError("CLOSED"))
     if (this.exports.busy) return Promise.reject(new MediaError("EXPORT_BUSY"))
     if (this.pending) return Promise.reject(new MediaError("BUSY"))
@@ -171,7 +199,7 @@ class LocalMediaService {
     this.exports.invalidatePlan()
     const job = { cancelled: false, process: null, done: null }
     this.pending = job
-    job.done = this._probeSelected(job, choosePath).finally(() => {
+    job.done = this._probeSelected(job, choosePath, entrypoint).finally(() => {
       if (job.process && !job.process.ended) {
         // A failed kill must not free the one-probe slot.
         job.process.closed.then(() => {
@@ -184,39 +212,53 @@ class LocalMediaService {
     return job.done
   }
 
-  async _probeSelected(job, choosePath) {
-    const checkCancelled = () => {
-      if (job.cancelled || this.frozen) throw new MediaError("CANCELLED")
+  async _probeSelected(job, choosePath, entrypoint) {
+    try {
+      const checkCancelled = () => {
+        if (job.cancelled || this.frozen) throw new MediaError("CANCELLED")
+      }
+      const executable = await this.resolveProbe()
+      checkCancelled()
+      const selectedPath = await choosePath()
+      checkCancelled()
+      if (!selectedPath) return { cancelled: true, source: null }
+      const identity = await identify(selectedPath)
+      checkCancelled()
+      const source = { selectedPath, identity }
+      await assertUnchanged(source)
+      checkCancelled()
+      job.process = this.runProbe(executable, identity.realPath)
+      const metadata = await job.process.result
+      checkCancelled()
+      await assertUnchanged(source)
+      checkCancelled()
+      const dto = {
+        schemaVersion: 1,
+        sourceId: randomUUID(),
+        filename: path.basename(selectedPath).slice(0, 512),
+        bytes: identity.bytes,
+        ...metadata,
+        capabilities: null
+      }
+      dto.capabilities = buildCapabilities(dto)
+      source.dto = dto
+      this.preview.revoke()
+      this.source = source
+      this.sourceError = null
+
+      const mediaType = primaryVideoStream(dto) ? "video" : "audio"
+      this.track("local_media_opened", {
+        entrypoint,
+        media_type: mediaType,
+        duration_bucket: durationBucket(dto.duration),
+        source_size_bucket: fileSizeBucket(dto.bytes)
+      })
+
+      return { cancelled: false, source: source.dto }
+    } catch (error) {
+      this.trackOpenFailure(entrypoint, error)
+      throw error
     }
-    const executable = await this.resolveProbe()
-    checkCancelled()
-    const selectedPath = await choosePath()
-    checkCancelled()
-    if (!selectedPath) return { cancelled: true, source: null }
-    const identity = await identify(selectedPath)
-    checkCancelled()
-    const source = { selectedPath, identity }
-    await assertUnchanged(source)
-    checkCancelled()
-    job.process = this.runProbe(executable, identity.realPath)
-    const metadata = await job.process.result
-    checkCancelled()
-    await assertUnchanged(source)
-    checkCancelled()
-    const dto = {
-      schemaVersion: 1,
-      sourceId: randomUUID(),
-      filename: path.basename(selectedPath).slice(0, 512),
-      bytes: identity.bytes,
-      ...metadata,
-      capabilities: null
-    }
-    dto.capabilities = buildCapabilities(dto)
-    source.dto = dto
-    this.preview.revoke()
-    this.source = source
-    this.sourceError = null
-    return { cancelled: false, source: source.dto }
   }
 
   async getState() {

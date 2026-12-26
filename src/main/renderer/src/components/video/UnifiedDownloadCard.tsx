@@ -143,7 +143,7 @@ function YouTubeDownloadCard({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.5, delay: 0.1 }}
       className={cn(
-        "rounded-2xl border-2 transition-all duration-200",
+        "relative z-20 rounded-2xl border-2 transition-all duration-200",
         "dark:bg-slate-800/40 dark:border-slate-700/50 dark:backdrop-blur-sm",
         "bg-white/60 border-slate-300/50 backdrop-blur-sm",
         "shadow-xl",
@@ -258,7 +258,7 @@ function SimpleVideoDownloadCard({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.5, delay: 0.1 }}
       className={cn(
-        "rounded-2xl border-2 transition-all duration-200",
+        "relative z-20 rounded-2xl border-2 transition-all duration-200",
         "dark:bg-slate-800/40 dark:border-slate-700/50 dark:backdrop-blur-sm",
         "bg-white/60 border-slate-300/50 backdrop-blur-sm",
         "shadow-xl font-space-grotesk",

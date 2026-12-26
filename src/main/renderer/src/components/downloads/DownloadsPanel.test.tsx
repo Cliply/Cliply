@@ -41,7 +41,8 @@ vi.mock("@/lib/api", () => {
     videoApi: { downloadVideo: vi.fn(), downloadAudio: vi.fn() },
     playlistApi: { download: vi.fn() },
     tiktokApi: { download: vi.fn() },
-    pinterestApi: { download: vi.fn() }
+    pinterestApi: { download: vi.fn() },
+    mediaApi: { openDownload: vi.fn() }
   }
 })
 

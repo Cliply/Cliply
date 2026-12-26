@@ -23,7 +23,7 @@ describe("a download reporting real progress", () => {
       />
     )
 
-    expect(screen.getByText("Downloading video")).toBeDefined()
+    expect(screen.getByText("downloading video")).toBeDefined()
     expect(screen.getByText("42%")).toBeDefined()
     expect(bar().getAttribute("aria-valuenow")).toBe("42")
     expect(bar().getAttribute("aria-valuetext")).toBe("42%")
@@ -42,7 +42,7 @@ describe("a download reporting real progress", () => {
     const labelId = bar().getAttribute("aria-labelledby")
     expect(labelId).toBeTruthy()
     expect(document.getElementById(labelId!)?.textContent).toBe(
-      "Downloading audio"
+      "downloading audio"
     )
   })
 
@@ -114,12 +114,12 @@ describe("a download whose duration cannot be known", () => {
       />
     )
 
-    expect(screen.getByText("Processing video")).toBeDefined()
+    expect(screen.getByText("processing video")).toBeDefined()
     expect(screen.queryByText("0%")).toBeNull()
     expect(bar().getAttribute("aria-valuenow")).toBeNull()
-    expect(bar().getAttribute("aria-valuetext")).toBe("Working")
+    expect(bar().getAttribute("aria-valuetext")).toBe("working")
     expect(
-      screen.getByText("Progress isn't reported while trimming")
+      screen.getByText("progress isn't reported while trimming")
     ).toBeDefined()
   })
 
@@ -132,6 +132,6 @@ describe("a download whose duration cannot be known", () => {
     )
 
     expect(bar().getAttribute("aria-valuenow")).toBeNull()
-    expect(screen.getByText("Starting up")).toBeDefined()
+    expect(screen.getByText("starting up")).toBeDefined()
   })
 })

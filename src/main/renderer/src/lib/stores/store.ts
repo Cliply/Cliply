@@ -10,7 +10,7 @@ interface GlobalState {
 }
 
 export const useAppStore = create<GlobalState>((set) => ({
-  selectedPlatform: "instagram",
+  selectedPlatform: "youtube",
   showMediaDetails: false,
   setSelectedPlatform: (platform) => set({ selectedPlatform: platform }),
   setShowMediaDetails: (show) => set({ showMediaDetails: show })

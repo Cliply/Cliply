@@ -222,6 +222,61 @@ describe("reported download failures", () => {
     expect(mapError({ stderrLines: ["ERROR: ffmpeg exited with code 1"] }).code)
       .toBe("FFMPEG_ERROR")
   })
+
+  it("classifies real-world yt-dlp format, url, premiere, member, and ip-block errors", () => {
+    expect(
+      mapError({
+        platform: "youtube",
+        stderrLines: ["ERROR: [youtube] dQw4w9WgXcQ: Requested format is not available"]
+      })
+    ).toMatchObject({ code: "EXTRACTION_FAILED", updateMayFix: true })
+
+    expect(
+      mapError({
+        platform: "youtube",
+        stderrLines: ["ERROR: [youtube] dQw4w9WgXcQ: No video formats found!"]
+      }).code
+    ).toBe("EXTRACTION_FAILED")
+
+    // Instagram keeps NOT_A_VIDEO for photo posts with no video stream
+    expect(
+      mapError({
+        platform: "instagram",
+        stderrLines: ["ERROR: [Instagram] C4aBcDe: No video formats found!"]
+      }).code
+    ).toBe("NOT_A_VIDEO")
+
+    expect(
+      mapError({
+        stderrLines: ["ERROR: Unsupported URL: https://vimeo.com/12345"]
+      }).code
+    ).toBe("INVALID_URL")
+
+    expect(
+      mapError({
+        stderrLines: ["ERROR: 'not-a-url' is not a valid URL"]
+      }).code
+    ).toBe("INVALID_URL")
+
+    for (const line of [
+      "ERROR: [youtube] abc12345678: Premieres in 2 hours",
+      "ERROR: [youtube] abc12345678: This live event will begin in a few moments.",
+      "ERROR: [youtube] abc12345678: This live stream recording is not available.",
+      "ERROR: [youtube] abc12345678: This video is available to this channel's members on level: Gold",
+      "ERROR: [youtube] abc12345678: This video requires payment to watch",
+      "ERROR: HTTP Error 404: Not Found",
+      "ERROR: HTTP Error 410: Gone"
+    ]) {
+      expect(mapError({ stderrLines: [line] }).code).toBe("VIDEO_UNAVAILABLE")
+    }
+
+    expect(
+      mapError({
+        platform: "tiktok",
+        stderrLines: ["ERROR: [tiktok] 12345: Your IP address is blocked from accessing this post"]
+      }).code
+    ).toBe("HTTP_FORBIDDEN")
+  })
 })
 
 describe("NOT_A_VIDEO", () => {

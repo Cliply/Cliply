@@ -82,7 +82,7 @@ export function ReportIssueDialog() {
   const cardClass =
     "rounded-xl border border-slate-200 bg-slate-50/80 p-3 dark:border-slate-700/60 dark:bg-slate-800/50"
   const labelClass =
-    "text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400"
+    "text-xs font-medium tracking-wide text-slate-500 dark:text-slate-400"
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && close()}>

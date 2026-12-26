@@ -3,6 +3,7 @@ import { afterEach, expect, test, vi } from "vitest"
 import { mediaApi } from "./api"
 import { localizeCode, useLocale } from "./i18n"
 import {
+  computeCompressTargetBounds,
   estimateCompressionPreview,
   formatBytes,
   formatClock,
@@ -50,7 +51,7 @@ test("preview calls carry opaque IDs and local errors do not replace cookie erro
   expect(preview).toHaveBeenCalledWith("source")
   expect(releasePreview).toHaveBeenCalledWith("token")
   useLocale.setState({ locale: "ru" })
-  await expect(mediaApi.open()).rejects.toThrow("Не удалось прочитать файл.")
+  await expect(mediaApi.open()).rejects.toThrow("не удалось прочитать файл.")
   expect(localizeCode("PROBE_FAILED", "Cookie check failed")).toBe("тест не удалось завершить.")
 })
 
@@ -62,7 +63,7 @@ test("exportNow stays on the narrow export bridge and localizes main refusals", 
   ;(window as unknown as { electronAPI: unknown }).electronAPI = { media: { exportNow } }
   useLocale.setState({ locale: "ru" })
   const request = { operation: "gif" as const, sourceId: "opaque", preset: "crisp" as const }
-  await expect(mediaApi.exportNow(request)).rejects.toThrow("Длина GIF ограничена 2 минутами")
+  await expect(mediaApi.exportNow(request)).rejects.toThrow("длина gif ограничена 2 минутами")
   expect(exportNow).toHaveBeenCalledWith(request)
 })
 
@@ -128,4 +129,20 @@ test("client-side format helpers compute smart copy, compression budget, bytes, 
   expect(formatBytes(10_485_760)).toBe("10.0 MB")
   expect(formatClock(65.4)).toBe("1:05.4")
   expect(parseClockInput("1:05.4")).toBeCloseTo(65.4, 2)
+
+  // Smart target bounds: 18 MB 30s video allows <= 17 MB (disabling 25 & 50 MB)
+  const small18Mb = { ...sample, bytes: 18 * 1024 * 1024, duration: 30 }
+  expect(computeCompressTargetBounds(small18Mb, null, false)).toMatchObject({
+    minMb: 1,
+    maxMb: 17,
+    canTargetSize: true
+  })
+
+  // 20-minute 600 MB video requires >= 26 MB (disabling 10 & 25 MB)
+  const long20Min = { ...sample, bytes: 600 * 1024 * 1024, duration: 1200 }
+  expect(computeCompressTargetBounds(long20Min, null, false)).toMatchObject({
+    minMb: 26,
+    maxMb: 599,
+    canTargetSize: true
+  })
 })

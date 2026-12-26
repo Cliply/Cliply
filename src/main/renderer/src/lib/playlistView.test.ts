@@ -89,7 +89,7 @@ describe("how many videos this is", () => {
    */
   test("a truncated listing says so, and says how much there really is", () => {
     expect(countLine(info({ listed: 100, count: 5283, truncated: true }))).toBe(
-      "Showing the first 100 of 5,283 videos"
+      "showing the first 100 of 5,283 videos"
     )
   })
 
@@ -130,8 +130,8 @@ describe("how many videos this is", () => {
 
 describe("the other thing an ambiguous link could mean", () => {
   test("is the playlist, by the number of videos in it", () => {
-    expect(mixedLinkPlaylistChoice(info({ listed: 11 }))).toBe("All 11 videos")
-    expect(mixedLinkPlaylistChoice(info({ listed: 1 }))).toBe("All 1 video")
+    expect(mixedLinkPlaylistChoice(info({ listed: 11 }))).toBe("all 11 videos")
+    expect(mixedLinkPlaylistChoice(info({ listed: 1 }))).toBe("all 1 video")
   })
 
   /**
@@ -143,7 +143,7 @@ describe("the other thing an ambiguous link could mean", () => {
       mixedLinkPlaylistChoice(
         info({ listed: 100, count: 5283, truncated: true })
       )
-    ).toBe("The first 100 videos")
+    ).toBe("the first 100 videos")
   })
 })
 
@@ -275,7 +275,7 @@ describe("which rows get a badge at all", () => {
 describe("what the card says about a run", () => {
   test("the video line is one sentence, and follows the ceiling", () => {
     expect(ceilingHelperText("1080p")).toBe(
-      "Each video is saved as MP4 at its best quality up to 1080p, with its original audio."
+      "each video is saved as MP4 at its best quality up to 1080p, with its original audio."
     )
     expect(ceilingHelperText("4K")).toContain("up to 4K")
   })

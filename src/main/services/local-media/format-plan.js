@@ -50,9 +50,43 @@ const GIF_PRESETS = Object.freeze({
   hd: { maxHeight: 720, fps: 20, suffix: "gif" }
 })
 
+const COMPRESS_QUALITIES = Object.freeze({
+  light: {
+    maxHeight: 1080,
+    maxFps: 60,
+    crf: 23,
+    vtQuality: 62,
+    hwCq: 24,
+    audioBitrate: "160k",
+    maxSourceRatio: 0.82,
+    suffix: "light"
+  },
+  balanced: {
+    maxHeight: 1080,
+    maxFps: 60,
+    crf: 26,
+    vtQuality: 54,
+    hwCq: 27,
+    audioBitrate: "128k",
+    maxSourceRatio: 0.68,
+    suffix: "compressed"
+  },
+  max: {
+    maxHeight: 720,
+    maxFps: 30,
+    crf: 30,
+    vtQuality: 42,
+    hwCq: 31,
+    audioBitrate: "96k",
+    maxSourceRatio: 0.48,
+    suffix: "compact"
+  }
+})
+
 const ALLOWED_MAX_HEIGHTS = new Set([2160, 1440, 1080, 720, 540, 480, 360, 240])
 const ALLOWED_MAX_FPS = new Set([60, 30, 24, 15, 12])
-const ALLOWED_TARGET_MB = new Set([10, 25, 50, 100])
+const MIN_TARGET_MB = 1
+const MAX_TARGET_MB = 4096
 
 const fmtTime = (seconds) => Number(seconds).toFixed(6)
 
@@ -116,12 +150,18 @@ function resolutionCrf(family, height) {
   return 20
 }
 
-// Duration-aware target file size calculator (10 MB Discord / 25 MB Email / 50 MB).
+// Duration-aware target file size calculator (10 / 25 / 50 MB or custom 1..4096 MB).
 // Safe under both decimal MB (10,000,000 B) and binary MiB (10,485,760 B) with a
 // 5% container/VBV reserve. Pure function shared with UI estimation.
 function estimateCompression(source, { targetMb = 25, trim = null, mute = false } = {}) {
   if (!source) throw new MediaError("SOURCE_UNKNOWN")
-  if (!ALLOWED_TARGET_MB.has(targetMb)) throw new MediaError("REQUEST_INVALID")
+  if (
+    !Number.isInteger(targetMb) ||
+    targetMb < MIN_TARGET_MB ||
+    targetMb > MAX_TARGET_MB
+  ) {
+    throw new MediaError("REQUEST_INVALID")
+  }
   const video = primaryVideoStream(source)
   if (!video) throw new MediaError("VIDEO_REQUIRED")
   const audio = mute ? null : primaryAudioStream(source)
@@ -415,6 +455,7 @@ function planConvert(source, request, capabilities) {
     suffix: mute && presetKey === "mp4" && canCopyVideo ? "muted" : preset.suffix,
     duration: window.duration,
     trimmed: window.trimmed,
+    muted: mute,
     trimStart: window.start,
     trimEnd: window.end,
     expectVideo: true,
@@ -432,10 +473,14 @@ function planConvert(source, request, capabilities) {
 
 function planCompress(source, request, capabilities) {
   assertPlainRequest(request, new Set([
-    "operation", "sourceId", "targetMb", "trim", "mute", "preferHardware"
+    "operation", "sourceId", "targetMb", "quality", "trim", "mute", "preferHardware"
   ]))
   if (request.mute != null && typeof request.mute !== "boolean") throw new MediaError("REQUEST_INVALID")
   if (request.preferHardware != null && typeof request.preferHardware !== "boolean") throw new MediaError("REQUEST_INVALID")
+  const qualityKey = request.quality == null ? "balanced" : request.quality
+  if (typeof qualityKey !== "string" || !Object.hasOwn(COMPRESS_QUALITIES, qualityKey)) {
+    throw new MediaError("REQUEST_INVALID")
+  }
 
   const video = primaryVideoStream(source)
   if (!video) throw new MediaError("VIDEO_REQUIRED")
@@ -443,23 +488,46 @@ function planCompress(source, request, capabilities) {
   const audio = mute ? null : primaryAudioStream(source)
   const window = normalizeTrim(source, request.trim)
 
-  // Balanced single-pass CRF compression when targetMb is null/omitted.
+  // Single-pass constant-quality GPU/CPU compression (light / balanced / max) when targetMb is null/omitted.
   if (request.targetMb == null) {
-    const dims = computeOutputDimensions(video, 1080, { even: true })
+    const tier = COMPRESS_QUALITIES[qualityKey]
+    const dims = computeOutputDimensions(video, tier.maxHeight, { even: true })
     const preferHardware = request.preferHardware !== false
     const hwEncoder = selectVideoEncoder("h264", capabilities, { preferHardware })
-    const buildBalanced = (encoder, outputPath) => {
+
+    // Cap peak bitrate below source bitrate when source bytes & duration are known
+    // so constant-quality re-encodes never inflate already-compressed low-bitrate clips.
+    const totalDuration = source?.duration
+    const hasSourceRate =
+      Number.isFinite(source?.bytes) &&
+      source.bytes > 0 &&
+      Number.isFinite(totalDuration) &&
+      totalDuration > 0
+    const sourceTotalKbps = hasSourceRate
+      ? Math.floor((source.bytes * 8) / (totalDuration * 1000))
+      : null
+    const audioCapKbps = audio ? parseInt(tier.audioBitrate, 10) : 0
+    const capVideoKbps =
+      sourceTotalKbps != null
+        ? Math.max(120, Math.floor(sourceTotalKbps * tier.maxSourceRatio) - audioCapKbps)
+        : null
+    const vbvCapArgs =
+      capVideoKbps != null
+        ? ["-maxrate", `${capVideoKbps}k`, "-bufsize", `${capVideoKbps * 2}k`]
+        : []
+
+    const buildQualityPass = (encoder, outputPath) => {
       const vArgs = encoder === "h264_videotoolbox"
-        ? ["-c:v", "h264_videotoolbox", "-q:v", "54", "-profile:v", "high", "-pix_fmt", "yuv420p", "-allow_sw", "1"]
+        ? ["-c:v", "h264_videotoolbox", "-q:v", String(tier.vtQuality), ...vbvCapArgs, "-profile:v", "high", "-pix_fmt", "yuv420p", "-allow_sw", "1"]
         : encoder === "h264_nvenc"
-          ? ["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", "27", "-pix_fmt", "yuv420p"]
+          ? ["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", String(tier.hwCq), ...vbvCapArgs, "-pix_fmt", "yuv420p"]
           : encoder === "h264_qsv"
-            ? ["-c:v", "h264_qsv", "-global_quality", "27", "-pix_fmt", "nv12"]
+            ? ["-c:v", "h264_qsv", "-global_quality", String(tier.hwCq), "-pix_fmt", "nv12"]
             : encoder === "h264_amf"
-              ? ["-c:v", "h264_amf", "-rc", "cqp", "-qp_i", "26", "-qp_p", "27", "-pix_fmt", "yuv420p"]
+              ? ["-c:v", "h264_amf", "-rc", "cqp", "-qp_i", String(tier.crf), "-qp_p", String(tier.hwCq), "-pix_fmt", "yuv420p"]
               : encoder === "h264_vaapi"
-                ? ["-vaapi_device", capabilities?.vaapiDevice || "/dev/dri/renderD128", "-c:v", "h264_vaapi", "-global_quality", "27"]
-                : ["-c:v", "libx264", "-preset", "medium", "-crf", "26", "-profile:v", "high", "-pix_fmt", "yuv420p"]
+                ? ["-vaapi_device", capabilities?.vaapiDevice || "/dev/dri/renderD128", "-c:v", "h264_vaapi", "-global_quality", String(tier.hwCq)]
+                : ["-c:v", "libx264", "-preset", "medium", "-crf", String(tier.crf), ...vbvCapArgs, "-profile:v", "high", "-pix_fmt", "yuv420p"]
       const audioCaps = encoder === "libx264" && isHardwareEncoder(hwEncoder) ? EMPTY_CAPABILITIES : capabilities
       return [
         "-hide_banner", "-nostdin",
@@ -470,13 +538,13 @@ function planCompress(source, request, capabilities) {
         ...(audio ? ["-map", `0:${audio.index}`] : []),
         ...buildVideoFilter({
           video,
-          maxHeight: 1080,
-          maxFps: 60,
+          maxHeight: tier.maxHeight,
+          maxFps: tier.maxFps,
           forceEven: true,
           vaapi: encoder.endsWith("_vaapi")
         }),
         ...vArgs,
-        ...(audio ? audioEncoderArgs("mp4", audio, audioCaps, { bitrate: "128k" }) : ["-an"]),
+        ...(audio ? audioEncoderArgs("mp4", audio, audioCaps, { bitrate: tier.audioBitrate }) : ["-an"]),
         "-map_metadata", "0", "-map_chapters", "-1",
         ...containerTailFlags("mp4"),
         ...outputTargetArgs(outputPath)
@@ -484,13 +552,15 @@ function planCompress(source, request, capabilities) {
     }
     return {
       operation: "compress",
+      quality: qualityKey,
       targetMb: null,
       sourceId: source.sourceId,
       container: "mp4",
       extension: "mp4",
-      suffix: "compressed",
+      suffix: tier.suffix,
       duration: window.duration,
       trimmed: window.trimmed,
+      muted: mute,
       trimStart: window.start,
       trimEnd: window.end,
       expectVideo: true,
@@ -500,9 +570,9 @@ function planCompress(source, request, capabilities) {
       outputWidth: dims?.width || video.width || null,
       outputHeight: dims?.height || video.height || null,
       estimatedBytes: null,
-      buildPasses: ({ outputPath } = {}) => [{ args: buildBalanced(hwEncoder, outputPath), writesOutput: true, weight: 1 }],
+      buildPasses: ({ outputPath } = {}) => [{ args: buildQualityPass(hwEncoder, outputPath), writesOutput: true, weight: 1 }],
       buildFallbackPasses: isHardwareEncoder(hwEncoder)
-        ? ({ outputPath } = {}) => [{ args: buildBalanced("libx264", outputPath), writesOutput: true, weight: 1 }]
+        ? ({ outputPath } = {}) => [{ args: buildQualityPass("libx264", outputPath), writesOutput: true, weight: 1 }]
         : null
     }
   }
@@ -534,6 +604,7 @@ function planCompress(source, request, capabilities) {
     suffix: `${budget.targetMb}mb`,
     duration: window.duration,
     trimmed: window.trimmed,
+    muted: mute,
     trimStart: window.start,
     trimEnd: window.end,
     expectVideo: true,
@@ -640,6 +711,7 @@ function planAudioExport(source, request, capabilities) {
     suffix: formatKey === "m4a" || formatKey === "mp3" ? "audio" : formatKey,
     duration: expectedDuration,
     trimmed: window.trimmed,
+    muted: false,
     trimStart: window.start,
     trimEnd: window.end,
     expectVideo: false,
@@ -689,6 +761,7 @@ function planGif(source, request) {
     suffix: "clip",
     duration: window.duration,
     trimmed: window.trimmed,
+    muted: false,
     trimStart: window.start,
     trimEnd: window.end,
     expectVideo: true,
@@ -783,7 +856,10 @@ module.exports = {
   CONVERT_PRESETS,
   AUDIO_FORMATS,
   GIF_PRESETS,
+  COMPRESS_QUALITIES,
   MAX_GIF_SECONDS,
+  MIN_TARGET_MB,
+  MAX_TARGET_MB,
   normalizeTrim,
   resolutionCrf,
   estimateCompression,

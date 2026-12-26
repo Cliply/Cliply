@@ -129,9 +129,15 @@ describe("what the renderer's call sites send", () => {
       const bag = payloads.callSites[index]
 
       expect(message.event).toBe(bag.event)
-      // every property the renderer sent is still there, unchanged. the super
-      // properties this module adds itself ride along beside them
-      expect(message.properties).toMatchObject(bag.properties)
+      // error_message is scrubbed at the boundary (for example stripping a bare
+      // youtube video id out of an extractor ERROR line); every structured
+      // property the renderer sent arrives unchanged.
+      const { error_message: rawError, ...structured } = bag.properties
+      expect(message.properties).toMatchObject(structured)
+      if (rawError !== undefined) {
+        expect(typeof message.properties.error_message).toBe("string")
+        expect(message.properties.error_message.length).toBeGreaterThan(0)
+      }
     }
 
     expect(warn).not.toHaveBeenCalled()
@@ -146,6 +152,8 @@ describe("what the renderer's call sites send", () => {
     expect(serialised).not.toContain("http")
     expect(serialised).not.toContain("Holiday")
     expect(serialised).not.toContain(".mp4")
+    expect(serialised).not.toContain("dQw4w9WgXcQ")
+    expect(serialised).not.toContain("vimeo")
   })
 
   it("keeps a failure message usable without the path inside it", async () => {
@@ -183,7 +191,14 @@ describe("what the renderer may not do", () => {
         "engine_seeded",
         "engine_updated",
         "engine_update_failed",
-        "cookies_imported"
+        "cookies_imported",
+        "local_media_opened",
+        "local_media_open_failed",
+        "local_export_started",
+        "local_export_completed",
+        "local_export_failed",
+        "local_export_cancelled",
+        "local_export_output_action"
       ].map((event) => ({ event, properties: { platform: "youtube" } }))
     )
 

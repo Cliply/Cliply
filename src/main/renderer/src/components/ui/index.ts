@@ -39,4 +39,53 @@ export {
   TooltipContent,
   TooltipProvider
 } from "./tooltip"
+export {
+  DynamicContainer,
+  DynamicDescription,
+  DynamicDiv,
+  DynamicIsland,
+  DynamicIslandProvider,
+  DynamicIslandSizePresets,
+  DynamicTitle,
+  SIZE_PRESETS,
+  useDynamicIslandSize,
+  useScheduledAnimations
+} from "./dynamic-island"
+export {
+  SketchTabs,
+  Tab,
+  TabList,
+  TabPanel,
+  type SketchTabsProps,
+  type TabListProps,
+  type TabPanelProps,
+  type TabProps
+} from "./sketch-tabs"
+export {
+  DockNav,
+  DockNavItem,
+  DockNavSeparator,
+  DockNavSlot,
+  type DockNavItemProps,
+  type DockNavProps
+} from "./dock-nav"
+export {
+  FileDropPhysics,
+  type FileDropPhysicsHandle,
+  type FileDropPhysicsProps
+} from "./file-drop-physics"
+export {
+  PopoverForm,
+  PopoverFormButton,
+  PopoverFormCutOutLeftIcon,
+  PopoverFormCutOutRightIcon,
+  PopoverFormSeparator,
+  PopoverFormSuccess,
+  type PopoverFormProps
+} from "./popover-form"
 export { UpdateNotification } from "./update-notification"
+export {
+  VideoPlayer,
+  type VideoChapter,
+  type VideoPlayerProps
+} from "./video-player"

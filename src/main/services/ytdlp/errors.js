@@ -52,6 +52,10 @@ const ERROR_METADATA = {
     // Retry once only if installing a newer engine succeeds.
     updateMayFix: true
   },
+  [ERROR_CODES.INVALID_URL]: {
+    message: "This link isn't supported.",
+    suggestion: "Paste a link from YouTube, TikTok, Instagram, or Pinterest."
+  },
   [ERROR_CODES.HTTP_FORBIDDEN]: {
     message: "The site refused access to this download (HTTP 403).",
     suggestion: "Try opening the link again. If it keeps failing, check that you can play it in your browser.",

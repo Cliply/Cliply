@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   clearHistory: vi.fn(),
   openDownloadFolder: vi.fn(),
   showInFolder: vi.fn(),
+  openDownload: vi.fn(),
   downloadVideo: vi.fn(),
   downloadAudio: vi.fn(),
   downloadPlaylist: vi.fn(),
@@ -52,7 +53,8 @@ vi.mock("@/lib/api", () => {
     },
     playlistApi: { download: mocks.downloadPlaylist },
     tiktokApi: { download: vi.fn() },
-    pinterestApi: { download: vi.fn() }
+    pinterestApi: { download: vi.fn() },
+    mediaApi: { openDownload: mocks.openDownload }
   }
 })
 
@@ -141,10 +143,27 @@ describe("what each status offers", () => {
    * a finished row is its name and one button, which is what the second pass
    * was for: no chip, no size, no "Done" beside them.
    */
-  test("completed is a name and one action", async () => {
-    render(
+  test("completed single-file media offers Format and Open Folder; playlists offer Open Folder only", async () => {
+    mocks.openDownload.mockResolvedValueOnce({
+      cancelled: false,
+      source: {
+        schemaVersion: 1,
+        sourceId: "11111111-1111-4111-8111-111111111111",
+        filename: "sourdough.mp4",
+        bytes: 39845888,
+        duration: 10,
+        startTime: 0,
+        formatNames: ["mp4"],
+        streams: [{ index: 0, type: "video", codec: "h264", disposition: {} }],
+        chapterCount: 0,
+        capabilities: {}
+      }
+    })
+
+    const view = render(
       <DownloadRow
         row={row({
+          downloadId: "dl-sourdough",
           status: "completed",
           progress: 100,
           fileSize: 39845888,
@@ -154,7 +173,7 @@ describe("what each status offers", () => {
     )
 
     expect(screen.queryByText(/38 MB/)).toBeNull()
-    expect(screen.getAllByRole("button").length).toBe(1)
+    expect(screen.getAllByRole("button").length).toBe(2)
 
     fireEvent.click(action(en["toast.openFolder"]))
 
@@ -165,6 +184,26 @@ describe("what each status offers", () => {
       )
     )
     expect(mocks.openDownloadFolder).not.toHaveBeenCalled()
+
+    store().setPanelOpen(true)
+    fireEvent.click(action(en["media.formatAction"]))
+    await waitFor(() =>
+      expect(mocks.openDownload).toHaveBeenCalledWith("dl-sourdough")
+    )
+    expect(store().panelOpen).toBe(false)
+
+    view.unmount()
+    render(
+      <DownloadRow
+        row={row({
+          kind: "playlist",
+          status: "completed",
+          progress: 100
+        })}
+      />
+    )
+    expect(screen.getAllByRole("button").length).toBe(1)
+    expect(action(en["toast.openFolder"])).toBeTruthy()
   })
 
   test("and opens the folder when the row kept no path", async () => {
@@ -280,17 +319,17 @@ describe("what each status offers", () => {
    * time.
    */
   test.each([
-    ["queued" as const],
-    ["starting" as const],
-    ["downloading" as const],
-    ["completed" as const],
-    ["failed" as const],
-    ["cancelled" as const],
-    ["interrupted" as const]
-  ])("%s draws exactly one button", (status) => {
+    ["queued" as const, 1],
+    ["starting" as const, 1],
+    ["downloading" as const, 1],
+    ["completed" as const, 2],
+    ["failed" as const, 1],
+    ["cancelled" as const, 1],
+    ["interrupted" as const, 1]
+  ])("%s draws its expected action buttons (%i)", (status, expectedCount) => {
     render(<DownloadRow row={row({ status })} />)
 
-    expect(screen.getAllByRole("button").length).toBe(1)
+    expect(screen.getAllByRole("button").length).toBe(expectedCount)
   })
 })
 

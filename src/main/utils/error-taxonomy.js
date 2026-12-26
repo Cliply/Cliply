@@ -179,11 +179,22 @@ const CATEGORY_PATTERNS = [
       /sign in to confirm your age/i,
       /age.restricted/i,
       /members.only/i,
+      /available to this channel.{0,3}s members/i,
+      /requires payment/i,
       /removed by the uploader/i,
       /has been terminated/i,
       /video has been removed/i,
-      /join this channel/i
+      /join this channel/i,
+      /premieres in\b/i,
+      /live event will begin/i,
+      /live stream recording is not available/i,
+      /\bis offline\b/i,
+      /http error[: ]+(?:404|410)\b/i
     ]
+  },
+  {
+    category: ERROR_CATEGORIES.INVALID_URL,
+    patterns: [/unsupported url/i, /\bis not a valid url\b/i]
   },
   {
     category: ERROR_CATEGORIES.EXTRACTION_FAILED,
@@ -193,6 +204,8 @@ const CATEGORY_PATTERNS = [
       /signature extraction failed/i,
       /failed to extract any player response/i,
       /player response/i,
+      /requested format is not available/i,
+      /no video formats found/i,
       // yt-dlp downgrades to a client that cannot see every format - the
       // download either fails outright or silently loses the quality the user
       // picked, and an engine update is what fixes it
@@ -213,7 +226,11 @@ const CATEGORY_PATTERNS = [
     // A refusal is not evidence of bot detection. Keep it ahead of the
     // generic webpage/network and FFmpeg patterns.
     category: ERROR_CATEGORIES.HTTP_FORBIDDEN,
-    patterns: [/http error[: ]+403\b/i, /server returned 403\b/i]
+    patterns: [
+      /http error[: ]+403\b/i,
+      /server returned 403\b/i,
+      /your ip address is blocked/i
+    ]
   },
   {
     category: ERROR_CATEGORIES.NETWORK_ERROR,

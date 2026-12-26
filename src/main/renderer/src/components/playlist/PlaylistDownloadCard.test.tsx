@@ -67,7 +67,7 @@ function fakePlaylist(state: Partial<PlaylistDownloadState> = {}) {
 // radix activates a tab on focus rather than on click, so a bare click event
 // leaves the panel where it was
 const selectAudioTab = () => {
-  const tab = screen.getByRole("tab", { name: /Audio Only/ })
+  const tab = screen.getByRole("tab", { name: /audio only/ })
   fireEvent.mouseDown(tab)
   fireEvent.focus(tab)
 }
@@ -89,7 +89,7 @@ describe("picking", () => {
     render(<PlaylistDownloadCard playlist={playlist} phase="picking" />)
 
     expect(
-      screen.getByRole("button", { name: "Download 2 videos" })
+      screen.getByRole("button", { name: "download 2 videos" })
     ).toBeDefined()
   })
 
@@ -100,7 +100,7 @@ describe("picking", () => {
     render(<PlaylistDownloadCard playlist={playlist} phase="picking" />)
 
     expect(
-      screen.getByRole("button", { name: "Download 1 video" })
+      screen.getByRole("button", { name: "download 1 video" })
     ).toBeDefined()
   })
 
@@ -122,7 +122,7 @@ describe("picking", () => {
     const { playlist, calls } = fakePlaylist()
     render(<PlaylistDownloadCard playlist={playlist} phase="picking" />)
 
-    fireEvent.click(screen.getByRole("button", { name: "Download 2 videos" }))
+    fireEvent.click(screen.getByRole("button", { name: "download 2 videos" }))
 
     expect(calls.mutateAsync).toHaveBeenCalledWith({})
   })
@@ -134,7 +134,7 @@ describe("picking", () => {
     selectAudioTab()
 
     expect(
-      screen.getByRole("button", { name: "Download 2 tracks" })
+      screen.getByRole("button", { name: "download 2 tracks" })
     ).toBeDefined()
 
     // the same three-mode menu the video screen uses, writing to the
@@ -142,7 +142,7 @@ describe("picking", () => {
     fireEvent.click(
       screen.getAllByRole("button", { name: /plays everywhere/ })[0]
     )
-    fireEvent.click(screen.getByRole("button", { name: /Original/ }))
+    fireEvent.click(screen.getByRole("button", { name: /original/ }))
 
     expect(usePlaylistStore.getState().selectedAudioMode).toBe("original")
     expect(useYouTubeStore.getState().selectedAudioMode).toBe("mp3")
@@ -201,7 +201,7 @@ describe("what each tab says about a run", () => {
 
     expect(
       screen.getByText(
-        "Each video is saved as MP4 at its best quality up to 1080p, with its original audio."
+        "each video is saved as MP4 at its best quality up to 1080p, with its original audio."
       )
     ).toBeDefined()
   })
@@ -267,7 +267,7 @@ describe("downloading", () => {
     const bars = screen.getAllByRole("progressbar")
     expect(bars).toHaveLength(2)
 
-    expect(screen.getByText("Video 4 of 9")).toBeDefined()
+    expect(screen.getByText("video 4 of 9")).toBeDefined()
     expect(bars[0].getAttribute("aria-valuenow")).toBe("41")
 
     expect(screen.getByText(en["playlist.thisVideo"])).toBeDefined()
@@ -292,7 +292,7 @@ describe("downloading", () => {
     )
 
     expect(calls.cancelDownload).toHaveBeenCalled()
-    expect(screen.getByText(/Videos already saved are kept/)).toBeDefined()
+    expect(screen.getByText(/videos already saved are kept/)).toBeDefined()
   })
 
   test("cancel is inert until the engine has handed back an id", () => {
@@ -331,7 +331,7 @@ describe("finished", () => {
     render(<PlaylistDownloadCard playlist={playlist} phase="finished" />)
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Retry the 1 that failed" })
+      screen.getByRole("button", { name: "retry the 1 that failed" })
     )
 
     expect([...usePlaylistStore.getState().selectedIndices]).toEqual([2])

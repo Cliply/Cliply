@@ -10,7 +10,8 @@ import { ru } from "@/lib/i18n/ru"
 import { useLocalExport } from "@/lib/stores/localExportStore"
 import { localMediaActions, useLocalMedia } from "@/lib/stores/localMediaStore"
 import type { MediaSource } from "@/lib/local-media-types"
-import { LocalFileEntry } from "./LocalFileEntry"
+import { WorkspaceDock } from "@/components/layout/WorkspaceDock"
+import { LocalExportEvents } from "./LocalExportStatus"
 import { NativeMediaPlayer } from "./NativeMediaPlayer"
 import MediaPage from "@/pages/MediaPage"
 
@@ -127,7 +128,8 @@ beforeEach(() => {
     maxHeight: null,
     maxFps: null,
     mute: false,
-    compressTargetMb: 25,
+    compressTargetMb: null,
+    compressQuality: "balanced",
     audioFormat: "mp3",
     audioStreamIndex: null,
     gifPreset: "crisp"
@@ -168,28 +170,34 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-test("entry opens formatter only after selection, exposes all 4 modes, trims, exports, and supports drag-out", async () => {
+test("dock switches to formatter, opens source after selection, exposes all 4 modes, trims, exports, and supports drag-out", { timeout: 15000 }, async () => {
   vi.mocked(mediaApi.open)
     .mockResolvedValueOnce({ cancelled: true, source: null })
     .mockResolvedValueOnce({ cancelled: false, source })
 
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={["/"]}>
+      <WorkspaceDock />
       <Routes>
-        <Route path="/" element={<LocalFileEntry />} />
+        <Route path="/" element={<div data-testid="home-stub" />} />
         <Route path="/media" element={<MediaPage />} />
       </Routes>
     </MemoryRouter>
   )
 
-  fireEvent.click(screen.getByRole("button", { name: en["media.open"] }))
-  await waitFor(() => expect(useLocalMedia.getState().busy).toBe(false))
-  expect(screen.queryByRole("heading")).toBeNull()
+  fireEvent.click(screen.getByRole("tab", { name: en["dock.formatter"] }))
+  await screen.findByRole("heading", { name: en["media.title"] })
 
   fireEvent.click(screen.getByRole("button", { name: en["media.open"] }))
-  await screen.findByRole("heading", { name: en["media.title"] })
+  await waitFor(() => expect(useLocalMedia.getState().busy).toBe(false))
+  expect(useLocalMedia.getState().source).toBeNull()
+
+  fireEvent.click(screen.getByRole("button", { name: en["media.open"] }))
+  await waitFor(() => expect(useLocalMedia.getState().source?.sourceId).toBe(source.sourceId))
   expect(screen.getAllByText("synthetic.mp4").length).toBeGreaterThan(0)
   expect(screen.getByText(en["media.instantCopyBadge"])).toBeTruthy()
+  expect(screen.getByRole("link", { name: en["feedback.cta"] })).toBeTruthy()
+  expect(screen.getByRole("link", { name: en["feedback.donate"] })).toBeTruthy()
 
   // Update trim start & end and switch to Compress -> 10 MB
   const startInput = screen.getByLabelText(en["media.trimStart"]) as HTMLInputElement
@@ -197,9 +205,38 @@ test("entry opens formatter only after selection, exposes all 4 modes, trims, ex
   fireEvent.blur(startInput)
   expect(useLocalExport.getState().trim?.start).toBeCloseTo(2.0, 2)
 
+  // Default compress target is Balanced (null) before switching to 10 MB
+  expect(useLocalExport.getState().compressTargetMb).toBeNull()
   act(() => {
-    useLocalExport.setState({ tab: "compress", compressTargetMb: 10 })
+    useLocalExport.setState({ tab: "compress" })
   })
+  expect(
+    screen
+      .getByRole("radio", { name: new RegExp(en["media.sizeBalanced"]) })
+      .getAttribute("aria-checked")
+  ).toBe("true")
+  // 50.0 MB source auto-disables 50 mb target while keeping 10 mb & 25 mb enabled
+  expect(
+    (screen.getByRole("radio", { name: en["media.size50"] }) as HTMLButtonElement).disabled
+  ).toBe(true)
+  expect(
+    (screen.getByRole("radio", { name: en["media.size10"] }) as HTMLButtonElement).disabled
+  ).toBe(false)
+
+  // Auto quality tiers (light / balanced / max) switch cleanly and update live cap badge
+  fireEvent.click(screen.getByRole("radio", { name: new RegExp(en["media.qualityMax"]) }))
+  expect(useLocalExport.getState().compressQuality).toBe("max")
+  expect(useLocalExport.getState().compressTargetMb).toBeNull()
+  expect(screen.getByText(/auto 720p/)).toBeTruthy()
+
+  // Custom MB input supports arbitrary integer targets (e.g. 16 MB) and overrides auto quality tier
+  const customInput = screen.getByLabelText(en["media.customSizeLabel"]) as HTMLInputElement
+  fireEvent.change(customInput, { target: { value: "16" } })
+  fireEvent.blur(customInput)
+  expect(useLocalExport.getState().compressTargetMb).toBe(16)
+
+  fireEvent.click(screen.getByRole("radio", { name: en["media.size10"] }))
+  expect(useLocalExport.getState().compressTargetMb).toBe(10)
   fireEvent.click(screen.getByRole("button", { name: en["media.exportCtaCompress"] }))
   await waitFor(() => expect(mediaApi.exportNow).toHaveBeenCalledTimes(1))
   expect(mediaApi.exportNow).toHaveBeenCalledWith(
@@ -221,7 +258,7 @@ test("entry opens formatter only after selection, exposes all 4 modes, trims, ex
   act(() => useLocale.setState({ locale: "ru" }))
   expect(screen.getByRole("heading", { name: ru["media.title"] })).toBeTruthy()
   fireEvent.click(screen.getByRole("button", { name: ru["media.close"] }))
-  await screen.findByText(ru["media.empty"])
+  await screen.findByText(ru["media.dropLabel"])
   expect(mediaApi.releasePreview).toHaveBeenCalledWith(grant.previewId)
 })
 
@@ -230,8 +267,8 @@ test("missing helper has a readable alert; cancellation discards a late open rep
     new Error("Local inspection needs FFprobe. Downloads are still available.")
   )
   render(
-    <MemoryRouter>
-      <LocalFileEntry />
+    <MemoryRouter initialEntries={["/media"]}>
+      <MediaPage />
     </MemoryRouter>
   )
   fireEvent.click(screen.getByRole("button", { name: en["media.open"] }))
@@ -387,4 +424,92 @@ test("unsupported video codec with playable audio stays failed, GIF renders img 
   fireEvent.dragOver(main, { dataTransfer: { types: ["Files"], dropEffect: "none" } })
   expect(screen.queryByText(en["media.dropOverlay"])).toBeNull()
   fireEvent.pointerUp(window)
+})
+
+test("FileDropPhysics dropzone, DynamicIsland floating status, and 1-click download-to-formatter navigation work end-to-end", async () => {
+  vi.mocked(mediaApi.openDroppedFile).mockResolvedValueOnce({ cancelled: false, source })
+  vi.mocked(mediaApi.openDownload).mockResolvedValueOnce({ cancelled: false, source })
+
+  const view = render(
+    <MemoryRouter initialEntries={["/media"]}>
+      <LocalExportEvents />
+      <WorkspaceDock />
+      <Routes>
+        <Route path="/" element={<div data-testid="home-stub" />} />
+        <Route path="/media" element={<MediaPage />} />
+      </Routes>
+    </MemoryRouter>
+  )
+
+  // Dropping a file onto FileDropPhysics on /media plays physics drop + burst, then reveals workspace
+  const dropSection = screen.getByLabelText(en["media.open"]).closest("section")!
+  const droppedFile = new File(["video"], "clip.mp4", { type: "video/mp4" })
+  fireEvent.drop(dropSection, {
+    dataTransfer: { files: [droppedFile], types: ["Files"] }
+  })
+  await waitFor(() => expect(mediaApi.openDroppedFile).toHaveBeenCalledWith(droppedFile), {
+    timeout: 2500
+  })
+  await waitFor(() => expect(screen.getAllByText("synthetic.mp4").length).toBeGreaterThan(0), {
+    timeout: 2500
+  })
+
+  // Navigate back to Home while an export is running -> DynamicIsland renders in <aside>
+  act(() => {
+    useLocalExport.setState({
+      snapshot: {
+        revision: 10,
+        preparing: false,
+        plan: null,
+        recoveryError: null,
+        job: {
+          jobId: "55555555-5555-4555-8555-555555555555",
+          sourceId: source.sourceId,
+          outputName: "discord-10mb.mp4",
+          state: "running",
+          progress: 64,
+          etaSeconds: 5,
+          error: null
+        }
+      }
+    })
+  })
+  fireEvent.click(screen.getByRole("tab", { name: en["dock.downloader"] }))
+  const island = await screen.findByText(/64%/)
+  expect(island).toBeTruthy()
+  expect(document.getElementById("cliply-local-export-island")).toBeTruthy()
+
+  // Morph DynamicIsland to completed -> shows savings badge and drag-out chip
+  act(() => {
+    useLocalExport.setState({
+      snapshot: {
+        revision: 11,
+        preparing: false,
+        plan: null,
+        recoveryError: null,
+        job: {
+          jobId: "55555555-5555-4555-8555-555555555555",
+          sourceId: source.sourceId,
+          outputName: "discord-10mb.mp4",
+          sourceBytes: 52_428_800,
+          outputBytes: 8_388_608,
+          state: "completed",
+          progress: 100,
+          error: null
+        }
+      }
+    })
+  })
+  await screen.findByText(/50\.0 MB → 8\.0 MB \(-84%\)/)
+  fireEvent.dragStart(screen.getByTitle(en["media.dragToApp"]))
+  expect(mediaApi.dragOutput).toHaveBeenCalledWith("55555555-5555-4555-8555-555555555555")
+
+  // 1-click openDownloadAndNavigate transitions directly from Home to /media
+  const handoff = await act(async () =>
+    localMediaActions.openDownloadAndNavigate("dl-youtube-1")
+  )
+  expect(handoff.opened).toBe(true)
+  await screen.findByRole("heading", { name: en["media.title"] })
+  expect(mediaApi.openDownload).toHaveBeenCalledWith("dl-youtube-1")
+  view.unmount()
 })

@@ -25,12 +25,12 @@ describe("the six rows", () => {
     openMenu()
 
     expect(rows().map((row) => row.textContent)).toEqual([
-      "Up to 4KMP4",
-      "Up to 1440pMP4",
-      "Up to 1080pMP4",
-      "Up to 720pMP4",
-      "Up to 480pMP4",
-      "Up to 360pMP4"
+      "up to 4KMP4",
+      "up to 1440pMP4",
+      "up to 1080pMP4",
+      "up to 720pMP4",
+      "up to 480pMP4",
+      "up to 360pMP4"
     ])
   })
 
@@ -64,7 +64,7 @@ describe("the default", () => {
 
     expect(usePlaylistStore.getState().selectedCeiling).toBe(1080)
     expect(screen.getAllByRole("button")[0].textContent).toContain(
-      "Up to 1080p"
+      "up to 1080p"
     )
   })
 
@@ -72,7 +72,7 @@ describe("the default", () => {
     render(<PlaylistCeilingDropdown />)
     openMenu()
 
-    fireEvent.click(screen.getByRole("button", { name: /Up to 4K/ }))
+    fireEvent.click(screen.getByRole("button", { name: /up to 4K/ }))
 
     expect(usePlaylistStore.getState().selectedCeiling).toBe(2160)
   })
@@ -81,10 +81,10 @@ describe("the default", () => {
     render(<PlaylistCeilingDropdown />)
 
     for (const [label, height] of [
-      [/Up to 1440p/, 1440],
-      [/Up to 720p/, 720],
-      [/Up to 480p/, 480],
-      [/Up to 360p/, 360]
+      [/up to 1440p/, 1440],
+      [/up to 720p/, 720],
+      [/up to 480p/, 480],
+      [/up to 360p/, 360]
     ] as const) {
       openMenu()
       fireEvent.click(screen.getByRole("button", { name: label }))
@@ -100,12 +100,12 @@ describe("the default", () => {
   test("survives a new playlist, because every playlist offers the same six", () => {
     const { rerender } = render(<PlaylistCeilingDropdown />)
     openMenu()
-    fireEvent.click(screen.getByRole("button", { name: /Up to 480p/ }))
+    fireEvent.click(screen.getByRole("button", { name: /up to 480p/ }))
 
     rerender(<PlaylistCeilingDropdown />)
 
     expect(usePlaylistStore.getState().selectedCeiling).toBe(480)
-    expect(screen.getAllByRole("button")[0].textContent).toContain("Up to 480p")
+    expect(screen.getAllByRole("button")[0].textContent).toContain("up to 480p")
   })
 })
 
@@ -120,10 +120,10 @@ describe("the helper copy", () => {
   test("is one sentence, and promises no hard limit", () => {
     render(<PlaylistCeilingDropdown />)
 
-    const helper = screen.getByText(/^Each video is saved as MP4/)
+    const helper = screen.getByText(/^each video is saved as MP4/)
 
     expect(helper.textContent).toBe(
-      "Each video is saved as MP4 at its best quality up to 1080p, with its original audio."
+      "each video is saved as MP4 at its best quality up to 1080p, with its original audio."
     )
     expect(helper.textContent).not.toMatch(/never above/i)
   })
@@ -131,10 +131,10 @@ describe("the helper copy", () => {
   test("follows the ceiling that is actually selected", () => {
     render(<PlaylistCeilingDropdown />)
     openMenu()
-    fireEvent.click(screen.getByRole("button", { name: /Up to 4K/ }))
+    fireEvent.click(screen.getByRole("button", { name: /up to 4K/ }))
 
     expect(
-      screen.getByText(/^Each video is saved as MP4/).textContent
+      screen.getByText(/^each video is saved as MP4/).textContent
     ).toContain("up to 4K")
   })
 

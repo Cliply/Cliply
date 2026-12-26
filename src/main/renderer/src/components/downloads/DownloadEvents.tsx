@@ -15,6 +15,7 @@ import {
   isTerminalStatus,
   type DownloadRow
 } from "@/lib/stores/downloadsStore"
+import { localMediaActions } from "@/lib/stores/localMediaStore"
 import { reportActions } from "@/lib/stores/reportStore"
 import { showDownloadErrorToast } from "@/lib/toast-utils"
 
@@ -182,14 +183,28 @@ function announce(row: DownloadRow, event: DownloadProgress): void {
   }
 }
 
+/** 8s so users switching back from a browser/Discord still catch 1-click Format */
+const COMPLETED_TOAST_DURATION_MS = 8000
+
 function announceCompleted(row: DownloadRow, event: DownloadProgress): void {
   const filename = event.filename || row.filename
 
   toast.success(t(DOWNLOAD_WORDING[wordingKind(row)].completed), {
+    duration: COMPLETED_TOAST_DURATION_MS,
     description: filename ? t("download.saved", { filename }) : undefined,
     action: {
       label: t("toast.openFolder"),
       onClick: () => systemApi.openDownloadFolder()
+    },
+    cancel: {
+      label: t("media.formatAction"),
+      onClick: () => {
+        void localMediaActions
+          .openDownloadAndNavigate(row.downloadId)
+          .then(({ opened, errorMessage }) => {
+            if (!opened && errorMessage) toast.error(errorMessage)
+          })
+      }
     }
   })
 }

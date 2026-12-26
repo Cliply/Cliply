@@ -13,11 +13,14 @@ import { afterEach, describe, expect, test, vi } from "vitest"
 import {
   AUDIO_QUALITIES,
   DURATION_BUCKET_LABELS,
+  LOAD_MS_BUCKET_LABELS,
   PLAYLIST_SIZE_BUCKET_LABELS,
   URL_KINDS,
   audioQuality,
   durationBucket,
   isTrimmedRange,
+  isUnsupportedSiteUrl,
+  loadMsBucket,
   playlistSizeBucket,
   track,
   urlKind,
@@ -83,6 +86,43 @@ describe("durationBucket", () => {
       "5-20 min",
       "20-60 min",
       ">60 min"
+    ])
+  })
+})
+
+describe("loadMsBucket", () => {
+  test("buckets lookup latency without leaking exact millisecond timings", () => {
+    const cases: [number, string][] = [
+      [0, "<1s"],
+      [999, "<1s"],
+      [1000, "1-3s"],
+      [2999, "1-3s"],
+      [3000, "3-8s"],
+      [7999, "3-8s"],
+      [8000, "8-20s"],
+      [19999, "8-20s"],
+      [20000, ">20s"],
+      [95000, ">20s"]
+    ]
+
+    for (const [elapsedMs, label] of cases) {
+      expect(loadMsBucket(elapsedMs)).toBe(label)
+    }
+  })
+
+  test("returns null when latency was not measurable", () => {
+    for (const value of [null, undefined, -1, NaN, Infinity]) {
+      expect(loadMsBucket(value)).toBeNull()
+    }
+  })
+
+  test("pins the label set validated against BUCKET_PATTERN", () => {
+    expect(LOAD_MS_BUCKET_LABELS).toEqual([
+      "<1s",
+      "1-3s",
+      "3-8s",
+      "8-20s",
+      ">20s"
     ])
   })
 })
@@ -160,7 +200,9 @@ describe("urlKind", () => {
       ["https://vm.tiktok.com/ZM123/", URL_KINDS.shortLink],
       ["https://vt.tiktok.com/ZM123/", URL_KINDS.shortLink],
       ["https://www.tiktok.com/t/ZM123/", URL_KINDS.shortLink],
-      ["https://www.tiktok.com/embed/12345", URL_KINDS.embed]
+      ["https://www.tiktok.com/embed/12345", URL_KINDS.embed],
+      ["https://www.instagram.com/v/reel/C4aBcDe/", URL_KINDS.video],
+      ["https://www.youtu.be/dQw4w9WgXcQ", URL_KINDS.shortLink]
     ]
 
     for (const [url, kind] of cases) {
@@ -220,6 +262,24 @@ describe("quality", () => {
     expect(audioQuality("m4a")).toBe("m4a")
     expect(audioQuality("original")).toBe("original_audio")
     expect(AUDIO_QUALITIES.original).toBe("original_audio")
+  })
+})
+
+describe("isUnsupportedSiteUrl", () => {
+  test("recognises genuine http(s) links to unsupported websites", () => {
+    expect(isUnsupportedSiteUrl("https://vimeo.com/123456789")).toBe(true)
+    expect(isUnsupportedSiteUrl("https://x.com/someone/status/12345")).toBe(true)
+    expect(isUnsupportedSiteUrl("http://www.reddit.com/r/videos/comments/abc")).toBe(true)
+  })
+
+  test("ignores typos, wrong-tab supported urls, and unsupported paths on supported hosts", () => {
+    expect(isUnsupportedSiteUrl("")).toBe(false)
+    expect(isUnsupportedSiteUrl("hello world")).toBe(false)
+    expect(isUnsupportedSiteUrl("my-holiday-video.mp4")).toBe(false)
+    expect(isUnsupportedSiteUrl("https://www.tiktok.com/@user/video/12345")).toBe(false)
+    expect(isUnsupportedSiteUrl("https://www.youtube.com/@somechannel")).toBe(false)
+    expect(isUnsupportedSiteUrl("https://www.instagram.com/stories/user/123/")).toBe(false)
+    expect(isUnsupportedSiteUrl("https://ru.pinterest.com/ideas/")).toBe(false)
   })
 })
 

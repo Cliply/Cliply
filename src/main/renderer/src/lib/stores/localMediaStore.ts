@@ -47,6 +47,19 @@ function extractError(error: unknown): {
 }
 
 let revision = 0
+let mediaNavigator: (() => void) | null = null
+
+export function registerMediaNavigator(navigateFn: (() => void) | null) {
+  mediaNavigator = navigateFn
+}
+
+export function navigateToMediaRoute() {
+  if (mediaNavigator) {
+    mediaNavigator()
+  } else if (typeof window !== "undefined") {
+    window.location.hash = "#/media"
+  }
+}
 
 function adoptSource(source: MediaSource) {
   useLocalMedia.setState({
@@ -85,6 +98,21 @@ export const localMediaActions = {
   },
   openDownload(downloadId: string) {
     return runOpen(() => mediaApi.openDownload(downloadId))
+  },
+  async openDownloadAndNavigate(downloadId: string): Promise<{
+    opened: boolean
+    errorMessage: string | null
+  }> {
+    const opened = await runOpen(() => mediaApi.openDownload(downloadId))
+    if (opened) {
+      navigateToMediaRoute()
+      return { opened: true, errorMessage: null }
+    }
+    const { error, errorCode, errorFallback } = useLocalMedia.getState()
+    return {
+      opened: false,
+      errorMessage: formatStoredError(error, errorCode, errorFallback)
+    }
   },
   async refresh() {
     const current = revision

@@ -31,7 +31,7 @@ export function TikTokLayout() {
       {/* Main Content */}
       <div className="flex-1 flex flex-col xl:flex-row xl:overflow-hidden">
         {/* Left Column - Details & Thumbnail */}
-        <div className="w-full xl:w-2/3 flex flex-col p-3 lg:p-4 space-y-3 lg:space-y-4 xl:overflow-hidden">
+        <div className="w-full xl:w-2/3 flex flex-col p-3 pb-20 lg:p-4 lg:pb-20 space-y-3 lg:space-y-4 xl:overflow-hidden">
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -75,7 +75,7 @@ export function TikTokLayout() {
         {/* Right Column - Download Options */}
         <div className="w-full xl:w-1/3 border-t xl:border-t-0 xl:border-l border-slate-200/50 dark:border-slate-700/50 flex flex-col xl:overflow-hidden">
           <div className="flex-1 xl:overflow-y-auto">
-            <div className="p-4 lg:p-6 space-y-4 lg:space-y-6">
+            <div className="p-4 pb-20 lg:p-6 lg:pb-20 space-y-4 lg:space-y-6">
               <FeedbackCard />
               <UnifiedDownloadCard platform="tiktok" tikTokInfo={info} />
             </div>

@@ -128,6 +128,21 @@ const TEXT_SCRUBS = [
   [/\b[a-z][a-z0-9+.-]*:\/\/[^\s'"()[\]]+/gi, "[url]"],
   [/\bwww\.[^\s'"()[\]]+/gi, "[url]"],
 
+  // yt-dlp prefixes extractor lines with "[extractor] <id>:" (for example
+  // "ERROR: [youtube] dQw4w9WgXcQ: ..." or "ERROR: [youtube:tab] PL123: ...").
+  // a bare media or playlist id has no scheme, slash, dot or quote for the
+  // rules below to catch, so strip the leading id token on extractor lines and
+  // flatten "[youtube:tab]" colons so sub-extractor tags survive TEXT_UNSAFE.
+  [
+    /(^|[\r\n])(\s*(?:(?:ERROR|WARNING):\s*)?)\[generic\](\s+)(?!unsupported url:)[^:\r\n]+:(?=\s|$)\s*/gi,
+    "$1$2[generic]$3"
+  ],
+  [
+    /(^|[\r\n])(\s*(?:(?:ERROR|WARNING):\s*)?)\[(?!(?:url|path|file|email|address|credential|text)\])([A-Za-z0-9_.-]+(?::[A-Za-z0-9_.-]+)*)\](\s+)(?:\S+:(?=\s|$)\s*)?/gi,
+    (_match, lead, prefix, extractor, space) =>
+      `${lead}${prefix}[${extractor.replace(/:/g, "-")}]${space}`
+  ],
+
   /**
    * a credential.
    *

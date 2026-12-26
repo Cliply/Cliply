@@ -23,6 +23,7 @@ export function CompactSearch({
     form,
     isLoading: storeLoading,
     onSubmit,
+    onInvalid,
     handleClear
   } = useMediaSearch(platform, { onSearch })
   const t = useT()
@@ -36,7 +37,7 @@ export function CompactSearch({
       transition={{ duration: 0.5 }}
       className={cn("w-full", "font-space-grotesk", className)}
     >
-      <form onSubmit={form.handleSubmit(onSubmit)} className="relative">
+      <form onSubmit={form.handleSubmit(onSubmit, onInvalid)} className="relative">
         <div className="relative flex items-center">
           <Search className="absolute left-4 h-5 w-5 text-slate-600 dark:text-slate-500" />
 

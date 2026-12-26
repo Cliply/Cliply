@@ -129,7 +129,10 @@ function registerLocalMedia({ ipcMain, service, getWindow, getDragIcon, isDevelo
       const file = service.exports?.dragFile?.(jobId)
       if (!file || typeof event.sender?.startDrag !== "function") return
       const icon = resolveDragIcon(getDragIcon)
-      if (icon) event.sender.startDrag({ file, icon })
+      if (icon) {
+        event.sender.startDrag({ file, icon })
+        service.exports?.noteDragOut?.(jobId)
+      }
     } catch {
       /* ignore failed native drag gestures */
     }

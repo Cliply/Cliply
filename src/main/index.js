@@ -591,6 +591,10 @@ class CliplyApp {
     // gate earlier could wake a waiting operation.
     this.services.ytdlpEngine?.freeze?.()
     this.services.ytdlpUpdater?.shutdown?.({ abort: false })
+    if (this.startupUpdateTimer) {
+      clearTimeout(this.startupUpdateTimer)
+      this.startupUpdateTimer = null
+    }
     if (this.periodicUpdateTimer) {
       clearInterval(this.periodicUpdateTimer)
       this.periodicUpdateTimer = null

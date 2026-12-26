@@ -80,7 +80,8 @@ test("search uses Instagram state and bridge and sends only summary analytics", 
   expect(useAppStore.getState().showMediaDetails).toBe(true)
   expect(result.current.form.getValues("url")).toBe(url)
   expect(track).toHaveBeenCalledWith("media_info_loaded", {
-    platform: "instagram"
+    platform: "instagram",
+    load_ms_bucket: "<1s"
   })
   expect(JSON.stringify(track.mock.calls)).not.toContain(url)
   expect(JSON.stringify(track.mock.calls)).not.toContain(info.title)

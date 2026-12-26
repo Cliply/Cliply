@@ -174,7 +174,7 @@ async function pathEscapes(root, inside) {
 }
 
 class IPCHandlers {
-  constructor(services, autoUpdater = null) {
+  constructor(services, autoUpdater = null, updaterController = null) {
     this.cookieManager = services.cookieManager
     // every download flow runs on the binary engine
     this.engine = services.ytdlpEngine
@@ -183,8 +183,10 @@ class IPCHandlers {
     // never constructed one, and nothing here may depend on it existing
     this.analytics = services.analytics || null
     this.autoUpdater = autoUpdater
+    this.updaterController = updaterController
     this.mainWindow = null
     this.localMedia = new LocalMediaService({
+      onTrack: (event, properties) => this.capture(event, properties),
       exportOptions: {
         storagePath: app.getPath?.("userData") ? path.join(app.getPath("userData"), "local-media") : undefined,
         resolveFfmpeg: () => this.engine.getFfmpegPath(),
@@ -541,7 +543,8 @@ class IPCHandlers {
      */
     const { category, stage } = classify(
       { code: payload.errorCode, message: payload.errorMessage },
-      ERROR_STAGES.DOWNLOAD
+      payload.errorStage || ERROR_STAGES.DOWNLOAD,
+      { platform: payload.platform }
     )
 
     this.capture("download_failed", {
@@ -551,6 +554,43 @@ class IPCHandlers {
       error_message: payload.errorMessage,
       progress_at_failure: Math.round(payload.progress || 0),
       ...playlistProperties("download_failed", payload)
+    })
+  }
+
+  /**
+   * report a download request that failed in ipc before DownloadRunner took over
+   *
+   * the renderer emits download_started immediately before invoking the ipc
+   * channel, so a synchronous refusal (an unwritable download/archive directory,
+   * unavailable playlist selection, or invalid request) would otherwise leave
+   * download_started with no terminal event in the funnel.
+   */
+  trackPreStartFailure({
+    type,
+    platform,
+    formatId,
+    trimmed = false,
+    playlist = false,
+    itemsTotal,
+    error,
+    stage = ERROR_STAGES.IPC
+  }) {
+    const code = error && error.code
+    const isFilesystem =
+      code === ERROR_CATEGORIES.DISK_FULL ||
+      code === ERROR_CATEGORIES.PERMISSION_ERROR ||
+      code === ERROR_CATEGORIES.PATH_ERROR
+    this.trackDownloadEvent("download_failed", {
+      type,
+      platform,
+      formatId,
+      trimmed,
+      playlist,
+      itemsTotal,
+      progress: 0,
+      errorCode: code,
+      errorStage: (error && error.stage) || (isFilesystem ? ERROR_STAGES.FILESYSTEM : stage),
+      errorMessage: (error && (error.details || error.message)) || "Download failed"
     })
   }
 
@@ -1140,7 +1180,8 @@ class IPCHandlers {
    * @returns {Object} the ipc error response
    */
   infoFailure(error, platform = "youtube") {
-    const { category } = classify(error, ERROR_STAGES.FETCH_INFO)
+    const stage = (error && error.stage) || ERROR_STAGES.FETCH_INFO
+    const { category } = classify(error, stage, { platform })
 
     // the metadata fetch is the first thing a blocked install fails at, so
     // this is usually where the refusal is discovered
@@ -1371,6 +1412,18 @@ class IPCHandlers {
       })
     } catch (error) {
       console.error(`[${downloadId}] Combined download failed:`, error.message)
+      this.trackPreStartFailure({
+        type: "combined",
+        platform: targetPlatform,
+        formatId:
+          targetPlatform === "youtube" && data?.height
+            ? `${data.height}p`
+            : targetPlatform === "instagram"
+              ? "instagram"
+              : data?.format_id || targetPlatform,
+        trimmed: Boolean(normalizeTimeRange(data?.time_range)),
+        error
+      })
 
       return this.createError(
         shortErrorMessage(error.message),
@@ -1378,7 +1431,7 @@ class IPCHandlers {
         error.code || "DOWNLOAD_FAILED",
         {
           details: error.details || error.message,
-          category: classify(error, ERROR_STAGES.DOWNLOAD).category
+          category: classify(error, ERROR_STAGES.DOWNLOAD, { platform: targetPlatform }).category
         }
       )
     }
@@ -1461,6 +1514,13 @@ class IPCHandlers {
       })
     } catch (error) {
       console.error(`[${downloadId}] Audio download failed:`, error.message)
+      this.trackPreStartFailure({
+        type: "audio",
+        platform: "youtube",
+        formatId: data?.audio_mode,
+        trimmed: Boolean(normalizeTimeRange(data?.time_range)),
+        error
+      })
 
       return this.createError(
         shortErrorMessage(error.message),
@@ -1468,7 +1528,7 @@ class IPCHandlers {
         error.code || "DOWNLOAD_FAILED",
         {
           details: error.details || error.message,
-          category: classify(error, ERROR_STAGES.DOWNLOAD).category
+          category: classify(error, ERROR_STAGES.DOWNLOAD, { platform: "youtube" }).category
         }
       )
     }
@@ -1628,10 +1688,21 @@ class IPCHandlers {
       const unavailable = this.unavailableSelection(playlistId, entries)
 
       if (unavailable.length) {
-        return this.createError(
+        const message =
           unavailable.length === entries.length
             ? "None of the selected videos can be downloaded."
-            : "Some of the selected videos aren't available.",
+            : "Some of the selected videos aren't available."
+        this.trackPreStartFailure({
+          type,
+          platform: "youtube",
+          formatId: audioOnly ? normalizePlaylistAudioMode(audioMode) : `${normalizePlaylistHeight(height)}p`,
+          playlist: true,
+          itemsTotal: entries.length,
+          error: { code: ERROR_CATEGORIES.VIDEO_UNAVAILABLE, message },
+          stage: ERROR_STAGES.IPC
+        })
+        return this.createError(
+          message,
           "Unselect the videos marked unavailable and try again.",
           "GENERAL_ERROR",
           { category: ERROR_CATEGORIES.VIDEO_UNAVAILABLE }
@@ -1732,6 +1803,18 @@ class IPCHandlers {
       })
     } catch (error) {
       console.error(`[${downloadId}] Playlist download failed:`, error.message)
+      this.trackPreStartFailure({
+        type,
+        platform: "youtube",
+        formatId: audioOnly
+          ? data?.audio_mode
+          : data?.height
+            ? `${data.height}p`
+            : undefined,
+        playlist: true,
+        itemsTotal: Array.isArray(data?.entries) ? data.entries.length : undefined,
+        error
+      })
 
       return this.createError(
         shortErrorMessage(error.message),
@@ -1739,7 +1822,7 @@ class IPCHandlers {
         error.code || "DOWNLOAD_FAILED",
         {
           details: error.details || error.message,
-          category: classify(error, ERROR_STAGES.DOWNLOAD).category,
+          category: classify(error, ERROR_STAGES.DOWNLOAD, { platform: "youtube" }).category,
           // a refusal that named itself travels as itself: the archive folder
           // and the download folder are both PERMISSION_ERROR, and only this
           // says which one the renderer is looking at
@@ -2494,24 +2577,31 @@ class IPCHandlers {
     }
   }
 
-  // handle check for updates (manual check - always runs)
+  // handle check for updates (manual check - always runs in packaged builds)
   async handleCheckForUpdates(_event) {
     try {
-      if (!this.autoUpdater) {
+      const isUnpackaged =
+        Boolean(app) &&
+        typeof app.isPackaged === "boolean" &&
+        app.isPackaged === false
+      if (!this.autoUpdater || (isUnpackaged && !this.updaterController)) {
         return this.createError(
-          "Auto-updater not available",
-          "Updates are only available in production builds"
+          "updates are only available in installed builds",
+          "install a packaged release to check for updates"
         )
       }
 
-      // manual check always runs
-      await this.autoUpdater.checkForUpdates()
+      if (this.updaterController) {
+        await this.updaterController.check({ manual: true })
+      } else {
+        await this.autoUpdater.checkForUpdates()
+      }
       return this.createSuccess({ checking: true })
     } catch (error) {
       console.error("Check for updates failed:", error.message)
       return this.createError(
-        "Failed to check for updates",
-        "Please try again later"
+        "failed to check for updates",
+        "please try again later"
       )
     }
   }
@@ -2519,20 +2609,28 @@ class IPCHandlers {
   // handle download update
   async handleDownloadUpdate(_event) {
     try {
-      if (!this.autoUpdater) {
+      const isUnpackaged =
+        Boolean(app) &&
+        typeof app.isPackaged === "boolean" &&
+        app.isPackaged === false
+      if (!this.autoUpdater || (isUnpackaged && !this.updaterController)) {
         return this.createError(
-          "Auto-updater not available",
-          "Updates are only available in production builds"
+          "updates are only available in installed builds",
+          "install a packaged release to download updates"
         )
       }
 
-      await this.autoUpdater.downloadUpdate()
+      if (this.updaterController) {
+        await this.updaterController.download({ manual: true })
+      } else {
+        await this.autoUpdater.downloadUpdate()
+      }
       return this.createSuccess({ downloading: true })
     } catch (error) {
       console.error("Download update failed:", error.message)
       return this.createError(
-        "Failed to download update",
-        "Please try again later"
+        "failed to download update",
+        "please try again later"
       )
     }
   }
@@ -2590,28 +2688,13 @@ class IPCHandlers {
 
   // handle force security update check (for emergency api key rotation)
   async handleForceSecurityCheck(_event) {
-    try {
-      if (!this.autoUpdater) {
-        return this.createError(
-          "Auto-updater not available",
-          "Updates are only available in production builds"
-        )
-      }
-
-      // force check for updates
-      await this.autoUpdater.checkForUpdates()
-      return this.createSuccess({
-        checking: true,
-        forced: true,
-        reason: "Security check requested"
-      })
-    } catch (error) {
-      console.error("Force security check failed:", error.message)
-      return this.createError(
-        "Failed to check for security updates",
-        "Please try again later"
-      )
-    }
+    const result = await this.handleCheckForUpdates(_event)
+    if (!result.success) return result
+    return this.createSuccess({
+      checking: true,
+      forced: true,
+      reason: "Security check requested"
+    })
   }
 
   // downloads now end with their process, so nothing can linger here

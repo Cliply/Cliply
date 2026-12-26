@@ -62,7 +62,7 @@ describe("a dubbed video", () => {
     openMenu()
 
     expect(rows().map((row) => row.textContent)).toEqual([
-      "EnglishOriginal",
+      "Englishoriginal",
       "Hindi",
       "Japanese",
       "Simplified Chinese",
@@ -85,7 +85,7 @@ describe("a dubbed video", () => {
 
     expect(useYouTubeStore.getState().selectedAudioLanguage).toBe("en")
     expect(screen.getByText("English")).toBeDefined()
-    expect(screen.getByText("Original")).toBeDefined()
+    expect(screen.getByText("original")).toBeDefined()
   })
 
   test("picking a dub is what puts a code on the wire", () => {

@@ -203,5 +203,47 @@ describe("declarative local media format planner", () => {
 
     const adts = planExport(shortAudioSource, { operation: "extractAudio", sourceId: "src-1", format: "aac" })
     validateOutput(adts, { formatNames: ["aac"], duration: 62, streams: [{ type: "audio", codec: "aac", duration: 62 }] }, 4096)
+
+    // Custom integer targetMb (e.g. 16 MB or 200 MB) builds 2-pass libx264; fractional or out-of-range rejects
+    const custom16 = planExport(baseSource({ duration: 45 }), {
+      operation: "compress",
+      sourceId: "src-1",
+      targetMb: 16
+    })
+    expect(custom16.mode).toBe("two-pass")
+    expect(custom16.targetMb).toBe(16)
+    expect(custom16.suffix).toBe("16mb")
+    expect(() =>
+      planExport(baseSource({ duration: 45 }), {
+        operation: "compress",
+        sourceId: "src-1",
+        targetMb: 12.5
+      })
+    ).toThrow(expect.objectContaining({ code: "REQUEST_INVALID" }))
+
+    // Light (1080p CRF 23) and Max (720p 30fps CRF 30 + anti-inflation VBV cap) single-pass tiers
+    const lightPlan = planExport(baseSource({ bytes: 50_000_000, duration: 100 }), {
+      operation: "compress",
+      sourceId: "src-1",
+      targetMb: null,
+      quality: "light"
+    })
+    expect(lightPlan.quality).toBe("light")
+    expect(lightPlan.suffix).toBe("light")
+    expect(lightPlan.buildPasses()[0].args).toEqual(
+      expect.arrayContaining(["-crf", "23", "-b:a", "160k", "-maxrate"])
+    )
+
+    const maxPlan = planExport(
+      baseSource({ bytes: 15_000_000, duration: 60 }),
+      { operation: "compress", sourceId: "src-1", targetMb: null, quality: "max" },
+      { videoEncoders: { h264: "h264_videotoolbox" }, audioEncoders: { aac: "aac_at" } }
+    )
+    expect(maxPlan.quality).toBe("max")
+    expect(maxPlan.outputHeight).toBe(720)
+    expect(maxPlan.suffix).toBe("compact")
+    expect(maxPlan.buildPasses()[0].args).toEqual(
+      expect.arrayContaining(["-c:v", "h264_videotoolbox", "-q:v", "42", "-b:a", "96k", "-maxrate"])
+    )
   })
 })

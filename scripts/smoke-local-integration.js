@@ -77,11 +77,13 @@ async function runUI({ window, service, userData, app }) {
     assert.equal(decoded.status, 0, `Decode verification failed for ${path.basename(filePath)}: ${decoded.stderr}`)
   }
 
-  // 1. Open H.264+AAC MP4 via UI button -> verify preview & Smart Copy MP4 -> MKV remux
+  // 1. Switch to Formatter via DockNav, then open H.264+AAC MP4 via UI button -> verify preview & Smart Copy MP4
   service.selectFile = async () => sourcePath
   const openBegan = performance.now()
+  await click("Format")
+  await wait("document.querySelector('h1')?.textContent.includes('Local Media Formatter') && Array.from(document.querySelectorAll('button')).some(e=>(e.getAttribute('aria-label')||e.textContent.trim())==='Format local file')")
   await click("Format local file")
-  await wait("document.querySelector('h1')?.textContent.includes('Local Media Formatter')")
+  await wait("document.querySelector('main')?.textContent.includes('session.mp4')")
   facts.openMs = performance.now() - openBegan
   const sourceId = service.source.dto.sourceId
   await wait("document.querySelector('video')?.readyState >= 2")
@@ -153,7 +155,7 @@ async function runUI({ window, service, userData, app }) {
   })
   for (let i = 0; i < 100 && service.exports.job.state !== "running"; i++) await delay(20)
   assert.equal(service.exports.job.state, "running")
-  await click("Back to downloader")
+  await click("Download")
   await wait("document.querySelector('aside')?.textContent.includes('Stop')")
   await click("Stop")
   await wait("document.querySelector('aside')?.textContent.includes('Export cancelled')")

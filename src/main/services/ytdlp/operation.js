@@ -13,6 +13,7 @@ const {
   explicitError,
   mapError
 } = require("./errors")
+const { ERROR_STAGES } = require("../../utils/error-taxonomy")
 const {
   FILE_PREFIX,
   stripAnsi,
@@ -199,7 +200,8 @@ class YtdlpOperation extends EventEmitter {
       this.fail({
         code: ERROR_CODES.PERMISSION_ERROR,
         cause: startupError,
-        wording: RECORDS_UNWRITABLE
+        wording: RECORDS_UNWRITABLE,
+        stage: ERROR_STAGES.FILESYSTEM
       })
       return
     }
@@ -793,7 +795,14 @@ class YtdlpOperation extends EventEmitter {
     return true
   }
 
-  fail({ code = null, exitCode = null, cause = null, emptyRun = false, wording = null }) {
+  fail({
+    code = null,
+    exitCode = null,
+    cause = null,
+    emptyRun = false,
+    wording = null,
+    stage = null
+  }) {
     if (this.settled) return
     this.settled = true
     this.clearTimers()
@@ -821,6 +830,13 @@ class YtdlpOperation extends EventEmitter {
     // the table does says it here rather than editing the table
     const error = new Error(wording ? wording.message : mapped.message)
     error.code = mapped.code
+    error.stage =
+      stage ||
+      resolveOperationStage({
+        code: mapped.code,
+        phase: this.phase,
+        operation: this.operation
+      })
     error.suggestion = wording ? wording.suggestion : mapped.suggestion
     // ...and a wording that knows itself by name says so, so a reader of the
     // category alone cannot mistake it for the generic entry it overrode
@@ -863,6 +879,39 @@ class YtdlpOperation extends EventEmitter {
   getStderr(count = STDERR_BUFFER_LINES) {
     return this.stderrBuffer.toString(count)
   }
+}
+
+function resolveOperationStage({ code, phase, operation }) {
+  if (
+    code === ERROR_CODES.ENGINE_MISSING ||
+    code === ERROR_CODES.JS_RUNTIME_MISSING
+  ) {
+    return ERROR_STAGES.RESOLVE_BINARY
+  }
+
+  if (
+    code === ERROR_CODES.DISK_FULL ||
+    code === ERROR_CODES.PERMISSION_ERROR ||
+    code === ERROR_CODES.PATH_ERROR
+  ) {
+    return ERROR_STAGES.FILESYSTEM
+  }
+
+  if (
+    phase === "processing" ||
+    code === ERROR_CODES.FFMPEG_ERROR ||
+    code === ERROR_CODES.FFMPEG_MISSING ||
+    code === ERROR_CODES.FFMPEG_AV_BLOCKED ||
+    code === ERROR_CODES.FFMPEG_CORRUPT_STREAM
+  ) {
+    return ERROR_STAGES.POSTPROCESS
+  }
+
+  if (operation === "info" || operation === "playlist-info") {
+    return ERROR_STAGES.FETCH_INFO
+  }
+
+  return ERROR_STAGES.DOWNLOAD
 }
 
 module.exports = {

@@ -135,8 +135,9 @@ async function runUI({ window, service, userData }) {
   const click = label => js(`Array.from(document.querySelectorAll('button,a,[role="tab"]')).find(e=>(e.getAttribute('aria-label') || e.textContent.trim())===${JSON.stringify(label)})?.click()`)
   service.selectFile = async () => path.join(userData, "alternate.mkv")
   service.preview.create = async () => { throw new (require("../src/main/services/local-media/errors").MediaError)("PREVIEW_UNAVAILABLE") }
+  await click("Format")
+  await wait("document.querySelector('h1')?.textContent.includes('Local Media Formatter') && Array.from(document.querySelectorAll('button')).some(e=>(e.getAttribute('aria-label')||e.textContent.trim())==='Format local file')")
   await click("Format local file")
-  await wait("document.querySelector('h1')?.textContent.includes('Local Media Formatter')")
   await wait("Array.from(document.querySelectorAll('[role=alert]')).some(e=>e.textContent.includes('Browser preview unavailable'))")
   service.exports.selectDestination = async () => path.join(userData, "extracted.mp3")
   await service.exports.exportNow({ operation: "audio", sourceId: service.source.dto.sourceId, format: "mp3", streamIndex: 2 })

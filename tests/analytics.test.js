@@ -1978,13 +1978,19 @@ describe("Analytics", () => {
         // clock time with one separator, and a version, which is dots
         for (const text of [
           "yt-dlp exited with code 137: Killed",
-          "ERROR: [youtube] abc: Video unavailable",
+          "ERROR: [youtube] Sign in to confirm: not a bot",
           "engine reports 2026.08.19",
           "gave up at 10:30",
           "reason: the connection was reset"
         ]) {
           expect(await sent(text)).toBe(text)
         }
+
+        // while a bare video id in yt-dlp's "[extractor] <id>:" slot is stripped
+        // without refusing the diagnostic that follows it
+        expect(await sent("ERROR: [youtube] abc: Video unavailable")).toBe(
+          "ERROR: [youtube] Video unavailable"
+        )
       })
 
       it("takes out a filename that is not written in latin script", async () => {
