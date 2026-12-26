@@ -485,7 +485,7 @@ export function LocalExportEvents() {
   return (
     <aside
       aria-label={t("media.exportStatus")}
-      className="fixed bottom-5 left-5 z-30 max-w-[calc(100vw-2.5rem)]"
+      className="fixed bottom-20 left-4 z-30 max-w-[calc(100vw-2rem)] lg:bottom-5 lg:left-5 lg:max-w-[calc(100vw-2.5rem)]"
     >
       <DynamicIslandProvider initialSize="long">
         <ExportDynamicIslandBody />

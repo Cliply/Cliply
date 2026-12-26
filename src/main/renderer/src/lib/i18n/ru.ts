@@ -175,6 +175,23 @@ export const ru: Record<Key, string> = {
   "menu.donate": "поддержать",
   "menu.github": "github",
 
+  "dock.label": "Навигация",
+  "dock.downloader": "Загрузчик",
+  "dock.formatter": "Форматирование",
+  "dock.downloads": "Загрузки",
+  "dock.about": "О приложении",
+  "dock.feedback": "Отзыв",
+  "dock.feedbackLabel": "Поделиться идеей или сообщить об ошибке",
+  "dock.feedbackType": "Тип отзыва",
+  "dock.feedbackPlaceholder": "Поделитесь идеей или опишите проблему…",
+  "dock.feedbackIdea": "Идея",
+  "dock.feedbackBug": "Баг",
+  "dock.feedbackSend": "Отправить",
+  "dock.feedbackClose": "Закрыть отзыв",
+  "dock.feedbackSentTitle": "Черновик готов на GitHub",
+  "dock.feedbackSentDesc":
+    "Текст также скопирован в буфер обмена — отправьте его в браузере.",
+
   "url.placeholder": "вставьте ссылку на видео...",
   "url.youtubePlaceholder": "вставьте ссылку на видео или плейлист...",
   "url.replacePlaceholder": "вставьте другую ссылку...",

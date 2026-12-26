@@ -277,7 +277,7 @@ export function DisclaimerPage() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               transition={{ duration: 0.8, delay: 0.6 }}
-              className="mt-12 text-center pb-16"
+              className="mt-12 text-center pb-24"
             >
               <Link
                 to="/"

@@ -239,7 +239,7 @@ export default function MediaPage() {
       {source ? (
         <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col xl:flex-row xl:overflow-hidden">
           {/* Left 2/3 Column: Metadata Strip + Native Preview + Scrubber Trim */}
-          <div className="flex w-full flex-col gap-3 p-4 xl:w-2/3 xl:overflow-y-auto lg:p-5">
+          <div className="flex w-full flex-col gap-3 p-4 pb-20 xl:w-2/3 xl:overflow-y-auto lg:p-5 lg:pb-20">
             {/* Compact Source Specs Card */}
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-slate-300/50 bg-white/65 px-4 py-2.5 font-mono text-xs backdrop-blur-sm dark:border-slate-700/50 dark:bg-slate-800/45">
               <span
@@ -289,7 +289,7 @@ export default function MediaPage() {
 
           {/* Right 1/3 Column: Unified Format & Compress Card */}
           <div className="flex w-full flex-col border-t border-slate-200/50 xl:w-1/3 xl:overflow-y-auto xl:border-t-0 xl:border-l dark:border-slate-700/50">
-            <div className="p-4 lg:p-5">
+            <div className="p-4 pb-20 lg:p-5 lg:pb-20">
               <UnifiedFormatCard source={source} busy={busy} />
             </div>
           </div>
@@ -297,7 +297,7 @@ export default function MediaPage() {
       ) : busy ? (
         <MediaWorkspaceSkeleton />
       ) : (
-        <div className="flex flex-1 items-center justify-center p-6">
+        <div className="flex flex-1 items-center justify-center p-6 pb-24">
           <div className="w-full max-w-lg space-y-4">
             {hasExportStatus && <ExportStatus />}
             <FileDropPhysics

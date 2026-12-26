@@ -177,6 +177,23 @@ export const en = {
   "menu.donate": "donate",
   "menu.github": "github",
 
+  "dock.label": "Workspace navigation",
+  "dock.downloader": "Downloader",
+  "dock.formatter": "Formatter",
+  "dock.downloads": "Downloads",
+  "dock.about": "About",
+  "dock.feedback": "Feedback",
+  "dock.feedbackLabel": "Share an idea or report an issue",
+  "dock.feedbackType": "Feedback category",
+  "dock.feedbackPlaceholder": "Share an idea or report something broken…",
+  "dock.feedbackIdea": "Idea",
+  "dock.feedbackBug": "Bug",
+  "dock.feedbackSend": "Send",
+  "dock.feedbackClose": "Close feedback",
+  "dock.feedbackSentTitle": "Draft ready on GitHub",
+  "dock.feedbackSentDesc":
+    "Copied to your clipboard too — hit submit in your browser.",
+
   "url.placeholder": "paste video url here...",
   // youtube's box is the one that takes a playlist link, and the empty box is
   // the first place somebody looks to find out what it accepts

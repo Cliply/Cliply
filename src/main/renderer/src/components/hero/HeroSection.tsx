@@ -66,7 +66,7 @@ export function HeroSection() {
       onDragOver={handleHeroDragOver}
       onDragLeave={handleHeroDragLeave}
       onDrop={(event) => void handleHeroDrop(event)}
-      className="relative min-h-screen w-full overflow-hidden"
+      className="relative flex min-h-screen w-full flex-col overflow-hidden"
     >
       {heroDragActive && (
         <div className="pointer-events-none fixed inset-3 z-50 flex items-center justify-center rounded-3xl border-2 border-dashed border-cyan-500 bg-cyan-500/10 backdrop-blur-sm">
@@ -177,17 +177,17 @@ export function HeroSection() {
       </div>
 
       {/* Main content - Search centered, text above */}
-      <div className="relative z-10 flex min-h-screen items-center justify-center px-4">
-        <div className="w-full max-w-4xl mx-auto -mt-16">
+      <div className="relative z-10 flex flex-1 items-center justify-center px-4 pb-3 pt-20 [@media(max-height:680px)]:pt-10">
+        <div className="mx-auto w-full max-w-4xl">
           {/* Brand name - positioned above the centered search */}
           <motion.div
             initial={{ opacity: 0, y: 30 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.8, delay: 0.2, ease: "easeOut" }}
-            className="mb-12 text-center"
+            className="mb-8 text-center sm:mb-10 [@media(max-height:680px)]:mb-4"
           >
             <h1
-              className="text-5xl sm:text-6xl md:text-7xl font-light text-slate-900 dark:text-white tracking-tight"
+              className="text-5xl sm:text-6xl md:text-7xl font-light text-slate-900 dark:text-white tracking-tight [@media(max-height:680px)]:text-5xl"
               style={{
                 fontFamily:
                   'Geist Mono, ui-monospace, SFMono-Regular, "SF Mono", Consolas, "Liberation Mono", Menlo, monospace'
@@ -199,7 +199,7 @@ export function HeroSection() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               transition={{ duration: 0.8, delay: 0.4 }}
-              className="mt-4 text-lg sm:text-xl text-slate-600 dark:text-slate-400 font-mono max-w-lg mx-auto"
+              className="mt-4 text-lg sm:text-xl text-slate-600 dark:text-slate-400 font-mono max-w-lg mx-auto [@media(max-height:680px)]:mt-2 [@media(max-height:680px)]:text-base"
               style={{
                 fontFamily:
                   'Geist Mono, ui-monospace, SFMono-Regular, "SF Mono", Consolas, "Liberation Mono", Menlo, monospace'
@@ -218,7 +218,7 @@ export function HeroSection() {
           >
             <SearchCard platform={selectedPlatform} />
             <LocalFileEntry />
-            <p className="mt-5 px-4 text-center font-mono text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+            <p className="mt-5 px-4 text-center font-mono text-xs leading-relaxed text-slate-500 dark:text-slate-400 [@media(max-height:680px)]:mt-2.5">
               {t("community.homePrompt")}{" "}
               <a
                 href={DISCORD_INVITE_URL}
@@ -252,7 +252,7 @@ export function HeroSection() {
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ duration: 0.8, delay: 1.0 }}
-        className="absolute bottom-6 left-0 right-0 z-20"
+        className="relative z-20 shrink-0 px-4 pb-20 pt-2"
       >
         <p
           className="text-center text-xs leading-relaxed text-slate-400 dark:text-slate-500"

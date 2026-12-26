@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react"
 import { useT } from "./lib/i18n"
 import { HashRouter, Route, Routes } from "react-router-dom"
 import { DownloadsPanel } from "./components/downloads"
+import { WorkspaceDock } from "./components/layout/WorkspaceDock"
 import { ThemeProvider } from "./components/theme/theme-provider"
 import { WindowTitlebar } from "./components/window/WindowTitlebar"
 import "./index.css"
@@ -49,6 +50,7 @@ function App() {
             {/* outside the routes, like DownloadEvents is outside the screens:
                 the list has to survive every layout swap and every reset, since
                 that is exactly when a download loses the card that started it */}
+            <WorkspaceDock />
             <DownloadsPanel />
           </div>
         </Providers>

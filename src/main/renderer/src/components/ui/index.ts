@@ -51,5 +51,22 @@ export {
   useDynamicIslandSize,
   useScheduledAnimations
 } from "./dynamic-island"
+export {
+  DockNav,
+  DockNavItem,
+  DockNavSeparator,
+  DockNavSlot,
+  type DockNavItemProps,
+  type DockNavProps
+} from "./dock-nav"
 export { FileDropPhysics, type FileDropPhysicsProps } from "./file-drop-physics"
+export {
+  PopoverForm,
+  PopoverFormButton,
+  PopoverFormCutOutLeftIcon,
+  PopoverFormCutOutRightIcon,
+  PopoverFormSeparator,
+  PopoverFormSuccess,
+  type PopoverFormProps
+} from "./popover-form"
 export { UpdateNotification } from "./update-notification"
