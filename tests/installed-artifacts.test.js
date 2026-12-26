@@ -67,7 +67,7 @@ test("DMG verification uses the mounted final artifact and detaches after failed
 test("DEB validation purges an actual installation after verification fails", async () => {
   let installed = false
   const exists = fs.existsSync.bind(fs)
-  jest.spyOn(fs, "existsSync").mockImplementation(file => String(file).startsWith("/opt/Cliply") || file === "/usr/bin/cliply-desktop" ? false : exists(file))
+  jest.spyOn(fs, "existsSync").mockImplementation(file => String(file).replace(/\\/g, "/").startsWith("/opt/Cliply") || file === "/usr/bin/cliply-desktop" ? false : exists(file))
   spawnSync.mockImplementation((executable, args) => {
     if (executable === "dpkg-deb") return { status: 0, stdout: metadata.name }
     if (executable === "dpkg-query") return { status: installed ? 0 : 1, stdout: installed ? "installed" : "" }
@@ -77,7 +77,7 @@ test("DEB validation purges an actual installation after verification fails", as
   })
   await expect(withInstalledArtifact({ kind: "deb", file: path.join(root, "final.deb") }, root, async resources => {
     expect(installed).toBe(true)
-    expect(resources).toBe("/opt/Cliply/resources")
+    expect(resources).toBe(path.join("/opt", "Cliply", "resources"))
     throw new Error("startup failed")
   })).rejects.toThrow("startup failed")
   expect(installed).toBe(false)
