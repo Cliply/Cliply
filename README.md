@@ -61,6 +61,12 @@ and [ffprobe build and source records](third-party/ffprobe/README.md).
 
 grab it from [releases](https://github.com/Cliply/Cliply/releases/latest), or [cliply.space](https://cliply.space/downloads) if you'd rather just click a button. windows gets an `.exe` installer, macos a `.dmg` for apple silicon. intel macs aren't currently supported. linux x64 packaging is prepared for the next release: an AppImage and a `.deb` for ubuntu/debian systems. linux downloads become available when those files appear on the release page.
 
+on macos (apple silicon), you can also install via [homebrew](https://github.com/Cliply/homebrew-tap):
+
+```bash
+brew install --cask cliply/tap/cliply
+```
+
 the first launch on macos shows a warning that says the app can't be checked for malicious software. that's gatekeeper, and it isn't about cliply specifically. apple only stops showing it once the app is signed with a paid developer certificate, and cliply doesn't make any money. so for now, this clears it:
 
 ```bash
@@ -111,3 +117,5 @@ cliply is free and it's staying that way. if you'd like to help it along you can
 ### license
 
 [GPL-3.0-only](LICENSE). ffmpeg ships with it; platform-specific source and build provenance are documented in [`third-party/ffmpeg/build-info.md`](third-party/ffmpeg/build-info.md).
+
+the GPL license covers the source code, not the Cliply name, logo, or `cliply.space` branding. forks and unofficial builds should use a different name/icon and remove or replace Cliply's telemetry key in `ANALYTICS_CONFIG`.
