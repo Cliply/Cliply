@@ -1,5 +1,12 @@
 import { Button } from "@/components/ui/button"
 import {
+  DynamicContainer,
+  DynamicIsland,
+  DynamicIslandProvider,
+  type SizePresets,
+  useDynamicIslandSize
+} from "@/components/ui/dynamic-island"
+import {
   ProgressBar,
   ProgressBarLabel,
   ProgressBarMeta,
@@ -18,10 +25,13 @@ import {
   useLocalExport,
   visibleExportJob
 } from "@/lib/stores/localExportStore"
-import { formatStoredError } from "@/lib/stores/localMediaStore"
-import { CheckCircle2, FolderOpen, GripVertical, X } from "lucide-react"
+import {
+  formatStoredError,
+  registerMediaNavigator
+} from "@/lib/stores/localMediaStore"
+import { ArrowUpRight, CheckCircle2, FolderOpen, GripVertical, Loader2, X } from "lucide-react"
 import { useEffect } from "react"
-import { Link, useLocation } from "react-router-dom"
+import { Link, useLocation, useNavigate } from "react-router-dom"
 
 const labels: Record<LocalExportJob["state"], Key> = {
   reserved: "media.exportReserved",
@@ -33,6 +43,27 @@ const labels: Record<LocalExportJob["state"], Key> = {
   cancelled: "media.exportCancelled",
   failed: "media.exportFailed",
   interrupted: "media.exportInterrupted"
+}
+
+function computeSavingsText(
+  job: LocalExportJob | null,
+  t: (key: Key, params?: Record<string, string | number>) => string
+): string | null {
+  if (!job || job.state !== "completed" || !job.outputBytes) return null
+  const comparableVideoExport =
+    !job.trimmed &&
+    (!job.operation || job.operation === "compress" || job.operation === "convert")
+  if (comparableVideoExport && job.sourceBytes && job.sourceBytes > job.outputBytes) {
+    const pct = Math.round(((job.sourceBytes - job.outputBytes) / job.sourceBytes) * 100)
+    if (pct >= 2) {
+      return t("media.sizeSaved", {
+        before: formatBytes(job.sourceBytes),
+        after: formatBytes(job.outputBytes),
+        percent: pct
+      })
+    }
+  }
+  return t("media.sizeResult", { after: formatBytes(job.outputBytes) })
 }
 
 export function ExportStatus({ sourceId = null }: { sourceId?: string | null } = {}) {
@@ -51,23 +82,7 @@ export function ExportStatus({ sourceId = null }: { sourceId?: string | null } =
   const isRunning = Boolean(
     job && ["reserved", "running", "validating", "publishing", "stopping"].includes(job.state)
   )
-
-  const savingsText = (() => {
-    if (!job || job.state !== "completed" || !job.outputBytes) return null
-    const comparableVideoExport =
-      !job.trimmed && (!job.operation || job.operation === "compress" || job.operation === "convert")
-    if (comparableVideoExport && job.sourceBytes && job.sourceBytes > job.outputBytes) {
-      const pct = Math.round(((job.sourceBytes - job.outputBytes) / job.sourceBytes) * 100)
-      if (pct >= 2) {
-        return t("media.sizeSaved", {
-          before: formatBytes(job.sourceBytes),
-          after: formatBytes(job.outputBytes),
-          percent: pct
-        })
-      }
-    }
-    return t("media.sizeResult", { after: formatBytes(job.outputBytes) })
-  })()
+  const savingsText = computeSavingsText(job, t)
 
   return (
     <div className="min-w-0 space-y-2.5 empty:hidden" aria-label={t("media.exportStatus")} aria-live="polite">
@@ -213,17 +228,248 @@ export function ExportStatus({ sourceId = null }: { sourceId?: string | null } =
   )
 }
 
-// Persistent subscription outside routes so running exports remain visible when navigating back to downloader.
+function ExportDynamicIslandBody() {
+  const t = useT()
+  const { setSize } = useDynamicIslandSize()
+  const snapshot = useLocalExport((s) => s.snapshot)
+  const pending = useLocalExport((s) => s.pending)
+  const error = useLocalExport((s) => s.error)
+  const errorCode = useLocalExport((s) => s.errorCode)
+  const errorFallback = useLocalExport((s) => s.errorFallback)
+  const dismissRecovery = useLocalExport((s) => s.dismissRecovery)
+  const job = useLocalExport((s) => visibleExportJob(s, null))
+  const recoveryCode = !dismissRecovery ? snapshot.recoveryError : null
+  const code = recoveryCode || job?.error
+  const localizedError = formatStoredError(error, errorCode, errorFallback)
+
+  const isRunning = Boolean(
+    job && ["reserved", "running", "validating", "publishing", "stopping"].includes(job.state)
+  )
+  const isCompleted = job?.state === "completed"
+  const savingsText = computeSavingsText(job, t)
+
+  const targetPreset: SizePresets = isCompleted
+    ? "medium"
+    : isRunning
+      ? "long"
+      : "compactMedium"
+
+  useEffect(() => {
+    setSize(targetPreset)
+  }, [setSize, targetPreset])
+
+  const errorText =
+    localizedError ||
+    (code
+      ? t(
+          Object.hasOwn(en, `media.error.${code}`)
+            ? (`media.error.${code}` as Key)
+            : "media.exportFailureHelp"
+        )
+      : null)
+
+  return (
+    <DynamicIsland id="cliply-local-export-island" autoHeight>
+      <DynamicContainer
+        key={job ? `${job.jobId}-${job.state}` : `error-${code ?? "none"}`}
+        className="w-full px-3.5 py-3 text-left"
+      >
+        <div className="space-y-2.5" aria-live="polite">
+          {job && isRunning ? (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p
+                  role="status"
+                  title={job.outputName ?? undefined}
+                  className="flex min-w-0 items-center gap-2 truncate font-mono text-xs text-slate-100"
+                >
+                  <Loader2
+                    className="size-3.5 shrink-0 animate-spin text-cyan-400 motion-reduce:animate-none"
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">
+                    {t(labels[job.state])}
+                    {job.outputName ? ` · ${job.outputName}` : ""}
+                  </span>
+                </p>
+
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <span className="font-mono text-[11px] tabular-nums text-cyan-300">
+                    {job.state === "reserved" ? "…" : `${Math.round(job.progress)}%`}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={pending || job.state === "stopping" || job.state === "publishing"}
+                    onClick={() => void localExportActions.cancel(job.jobId)}
+                    className="flex shrink-0 touch-manipulation items-center gap-1 rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 font-mono text-[11px] text-slate-100 transition-[transform,background-color,border-color,color] duration-150 ease-snappy hover:border-red-400/60 hover:bg-red-500/20 hover:text-red-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400 active:scale-[0.97] motion-reduce:transition-none disabled:opacity-40"
+                  >
+                    <X className="size-3" aria-hidden="true" />
+                    {t("media.cancelExport")}
+                  </button>
+                </div>
+              </div>
+
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                <div
+                  className="h-full origin-left rounded-full bg-cyan-400 transition-transform duration-200 ease-snappy motion-reduce:transition-none"
+                  style={{
+                    transform: `scaleX(${job.state === "reserved" ? 0.15 : Math.max(0.03, Math.min(1, job.progress / 100))})`
+                  }}
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate font-mono text-[11px] tabular-nums text-slate-400">
+                  {job.etaSeconds ? t("media.etaRemaining", { seconds: job.etaSeconds }) : ""}
+                </span>
+                <Link
+                  to="/media"
+                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[11px] text-cyan-300 transition-colors duration-150 hover:bg-white/10 hover:text-cyan-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                >
+                  {t("media.return")}
+                  <ArrowUpRight className="size-3" aria-hidden="true" />
+                </Link>
+              </div>
+            </div>
+          ) : job && isCompleted ? (
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <p
+                  role="status"
+                  className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-emerald-300"
+                >
+                  <CheckCircle2 className="size-4 shrink-0 text-emerald-400" aria-hidden="true" />
+                  <span>{t("media.exportCompleted")}</span>
+                </p>
+
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {savingsText && (
+                    <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 font-mono text-[11px] tabular-nums text-emerald-200">
+                      {savingsText}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    aria-label={t("media.dismissStatus")}
+                    title={t("media.dismissStatus")}
+                    onClick={() => localExportActions.dismissStatus()}
+                    className="touch-manipulation rounded-full p-1 text-slate-400 transition-colors duration-150 hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                  >
+                    <X className="size-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div
+                  draggable
+                  onDragStart={(event) => {
+                    event.preventDefault()
+                    localExportActions.drag(job.jobId)
+                  }}
+                  title={t("media.dragToApp")}
+                  className="flex min-w-0 flex-1 select-none cursor-grab items-center gap-1.5 rounded-xl border border-dashed border-cyan-400/50 bg-cyan-400/10 px-2.5 py-1.5 font-mono text-[11px] text-cyan-100 transition-colors duration-150 hover:border-cyan-300 hover:bg-cyan-400/20 active:cursor-grabbing"
+                >
+                  <GripVertical className="size-3.5 shrink-0 text-cyan-300" aria-hidden="true" />
+                  <span title={job.outputName ?? undefined} className="truncate">
+                    {job.outputName || t("media.dragToApp")}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => void localExportActions.reveal(job.jobId)}
+                  className="inline-flex h-8 shrink-0 touch-manipulation items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-2.5 font-mono text-xs text-slate-100 transition-[transform,background-color] duration-150 ease-snappy hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 active:scale-[0.97] motion-reduce:transition-none"
+                >
+                  <FolderOpen className="size-3.5" aria-hidden="true" />
+                  {t("media.revealOutput")}
+                </button>
+              </div>
+
+              <div className="flex justify-end border-t border-white/10 pt-1.5">
+                <Link
+                  to="/media"
+                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[11px] text-cyan-300 transition-colors duration-150 hover:bg-white/10 hover:text-cyan-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                >
+                  {t("media.return")}
+                  <ArrowUpRight className="size-3" aria-hidden="true" />
+                </Link>
+              </div>
+            </div>
+          ) : job ? (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <p
+                  role="status"
+                  title={job.outputName ?? undefined}
+                  className="min-w-0 truncate font-mono text-xs text-slate-200"
+                >
+                  {t(labels[job.state])}
+                  {job.outputName ? ` · ${job.outputName}` : ""}
+                </p>
+                <button
+                  type="button"
+                  aria-label={t("media.dismissStatus")}
+                  title={t("media.dismissStatus")}
+                  onClick={() => localExportActions.dismissStatus()}
+                  className="shrink-0 touch-manipulation rounded-full p-1 text-slate-400 transition-colors duration-150 hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                >
+                  <X className="size-3.5" aria-hidden="true" />
+                </button>
+              </div>
+              <div className="flex justify-end">
+                <Link
+                  to="/media"
+                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[11px] text-cyan-300 transition-colors duration-150 hover:bg-white/10 hover:text-cyan-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                >
+                  {t("media.return")}
+                  <ArrowUpRight className="size-3" aria-hidden="true" />
+                </Link>
+              </div>
+            </div>
+          ) : null}
+
+          {errorText && (
+            <div className="flex items-start justify-between gap-2 rounded-xl border border-red-400/35 bg-red-950/60 px-3 py-2 text-xs leading-relaxed text-red-200">
+              <p role="alert" className="min-w-0 flex-1 break-words">
+                {errorText}
+              </p>
+              {!isRunning && !job && (
+                <button
+                  type="button"
+                  aria-label={t("media.dismissStatus")}
+                  title={t("media.dismissStatus")}
+                  onClick={() => localExportActions.dismissStatus()}
+                  className="shrink-0 touch-manipulation rounded-full p-0.5 text-red-300/80 transition-colors duration-150 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+                >
+                  <X className="size-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      </DynamicContainer>
+    </DynamicIsland>
+  )
+}
+
+// Persistent Dynamic Island outside routes so running/completed exports stay
+// live when navigating back to the downloader, plus registers /media navigation.
 export function LocalExportEvents() {
   const t = useT()
   const location = useLocation()
+  const navigate = useNavigate()
   const hasStatus = useLocalExport((s) => hasVisibleExportStatus(s))
+
+  useEffect(() => {
+    registerMediaNavigator(() => navigate("/media"))
+    return () => registerMediaNavigator(null)
+  }, [navigate])
 
   useEffect(() => {
     let alive = true
     const unsubscribe = mediaApi.onExportUpdated(acceptExport)
-    void mediaApi
-      .exportState()
+    void Promise.resolve(mediaApi.exportState?.())
       .then((state) => {
         if (alive && state) acceptExport(state)
       })
@@ -237,11 +483,13 @@ export function LocalExportEvents() {
   if (!hasStatus || location.pathname === "/media") return null
 
   return (
-    <aside className="fixed bottom-4 left-4 z-30 w-80 max-w-[calc(100vw-2rem)] space-y-2 rounded-2xl border-2 border-slate-300/60 bg-white/90 p-3 shadow-xl backdrop-blur-md dark:border-slate-700/60 dark:bg-slate-900/90">
-      <ExportStatus />
-      <Button size="sm" variant="ghost" className="h-7 w-full font-mono text-xs" asChild>
-        <Link to="/media">{t("media.return")}</Link>
-      </Button>
+    <aside
+      aria-label={t("media.exportStatus")}
+      className="fixed bottom-5 left-5 z-30 max-w-[calc(100vw-2.5rem)]"
+    >
+      <DynamicIslandProvider initialSize="long">
+        <ExportDynamicIslandBody />
+      </DynamicIslandProvider>
     </aside>
   )
 }

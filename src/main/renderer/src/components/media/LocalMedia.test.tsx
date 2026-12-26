@@ -10,6 +10,7 @@ import { ru } from "@/lib/i18n/ru"
 import { useLocalExport } from "@/lib/stores/localExportStore"
 import { localMediaActions, useLocalMedia } from "@/lib/stores/localMediaStore"
 import type { MediaSource } from "@/lib/local-media-types"
+import { LocalExportEvents } from "./LocalExportStatus"
 import { LocalFileEntry } from "./LocalFileEntry"
 import { NativeMediaPlayer } from "./NativeMediaPlayer"
 import MediaPage from "@/pages/MediaPage"
@@ -387,4 +388,87 @@ test("unsupported video codec with playable audio stays failed, GIF renders img 
   fireEvent.dragOver(main, { dataTransfer: { types: ["Files"], dropEffect: "none" } })
   expect(screen.queryByText(en["media.dropOverlay"])).toBeNull()
   fireEvent.pointerUp(window)
+})
+
+test("FileDropPhysics dropzone, DynamicIsland floating status, and 1-click download-to-formatter navigation work end-to-end", async () => {
+  vi.mocked(mediaApi.openDroppedFile).mockResolvedValueOnce({ cancelled: false, source })
+  vi.mocked(mediaApi.openDownload).mockResolvedValueOnce({ cancelled: false, source })
+
+  const view = render(
+    <MemoryRouter initialEntries={["/"]}>
+      <LocalExportEvents />
+      <Routes>
+        <Route path="/" element={<LocalFileEntry />} />
+        <Route path="/media" element={<MediaPage />} />
+      </Routes>
+    </MemoryRouter>
+  )
+
+  // Dropping a file onto FileDropPhysics opens /media
+  const dropSection = screen.getByLabelText(en["media.open"]).closest("section")!
+  const droppedFile = new File(["video"], "clip.mp4", { type: "video/mp4" })
+  fireEvent.drop(dropSection, {
+    dataTransfer: { files: [droppedFile], types: ["Files"] }
+  })
+  await screen.findByRole("heading", { name: en["media.title"] })
+  expect(mediaApi.openDroppedFile).toHaveBeenCalledWith(droppedFile)
+
+  // Navigate back to Home while an export is running -> DynamicIsland renders in <aside>
+  act(() => {
+    useLocalExport.setState({
+      snapshot: {
+        revision: 10,
+        preparing: false,
+        plan: null,
+        recoveryError: null,
+        job: {
+          jobId: "55555555-5555-4555-8555-555555555555",
+          sourceId: source.sourceId,
+          outputName: "discord-10mb.mp4",
+          state: "running",
+          progress: 64,
+          etaSeconds: 5,
+          error: null
+        }
+      }
+    })
+  })
+  fireEvent.click(screen.getByRole("link", { name: en["media.back"] }))
+  const island = await screen.findByText(/64%/)
+  expect(island).toBeTruthy()
+  expect(document.getElementById("cliply-local-export-island")).toBeTruthy()
+
+  // Morph DynamicIsland to completed -> shows savings badge and drag-out chip
+  act(() => {
+    useLocalExport.setState({
+      snapshot: {
+        revision: 11,
+        preparing: false,
+        plan: null,
+        recoveryError: null,
+        job: {
+          jobId: "55555555-5555-4555-8555-555555555555",
+          sourceId: source.sourceId,
+          outputName: "discord-10mb.mp4",
+          sourceBytes: 52_428_800,
+          outputBytes: 8_388_608,
+          state: "completed",
+          progress: 100,
+          error: null
+        }
+      }
+    })
+  })
+  await screen.findByText(/50\.0 MB → 8\.0 MB \(-84%\)/)
+  fireEvent.dragStart(screen.getByTitle(en["media.dragToApp"]))
+  expect(mediaApi.dragOutput).toHaveBeenCalledWith("55555555-5555-4555-8555-555555555555")
+
+  // 1-click openDownloadAndNavigate transitions directly from Home to /media
+  const handoff = await act(async () =>
+    localMediaActions.openDownloadAndNavigate("dl-youtube-1")
+  )
+  expect(handoff.opened).toBe(true)
+  await screen.findByRole("heading", { name: en["media.title"] })
+  expect(mediaApi.openDownload).toHaveBeenCalledWith("dl-youtube-1")
+  view.unmount()
 })

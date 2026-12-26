@@ -1,4 +1,5 @@
-import { FolderOpen, RotateCcw, X } from "lucide-react"
+import { FolderOpen, RotateCcw, SlidersHorizontal, X } from "lucide-react"
+import { toast } from "sonner"
 
 import {
   ProgressBar,
@@ -11,7 +12,12 @@ import { systemApi } from "@/lib/api"
 import { requestStop } from "@/lib/cancelIntent"
 import { canRetry, retryDownload } from "@/lib/downloadRetry"
 import { localizeError, useT, type Key } from "@/lib/i18n"
-import { type DownloadRow as Row } from "@/lib/stores/downloadsStore"
+import {
+  useDownloadsStore,
+  type DownloadRow as Row
+} from "@/lib/stores/downloadsStore"
+import { exportActive, useLocalExport } from "@/lib/stores/localExportStore"
+import { localMediaActions, useLocalMedia } from "@/lib/stores/localMediaStore"
 import { cn } from "@/lib/utils"
 
 interface DownloadRowProps {
@@ -99,6 +105,8 @@ export function DownloadRow({ row, highlighted = false }: DownloadRowProps) {
  */
 function RowAction({ row, live }: { row: Row; live: boolean }) {
   const t = useT()
+  const mediaBusy = useLocalMedia((s) => s.busy)
+  const mediaExporting = useLocalExport((s) => exportActive(s.snapshot) || s.pending)
 
   if (row.status === "queued" || live) {
     // nothing has spawned for a queued row, so "stopping" it is dropping the
@@ -106,7 +114,7 @@ function RowAction({ row, live }: { row: Row; live: boolean }) {
     // event it sends is what settles the row
     return (
       <ActionButton
-        icon={<X className="h-3 w-3" />}
+        icon={<X className="h-3 w-3" aria-hidden="true" />}
         label={t("progress.stop")}
         tone="danger"
         title={t("progress.stopTitle")}
@@ -116,18 +124,30 @@ function RowAction({ row, live }: { row: Row; live: boolean }) {
   }
 
   if (row.status === "completed") {
+    const canFormat = row.kind !== "playlist"
     return (
-      <ActionButton
-        icon={<FolderOpen className="h-3 w-3" />}
-        label={t("toast.openFolder")}
-        onClick={() => void revealDownload(row)}
-      />
+      <div className="flex shrink-0 items-center gap-1.5">
+        {canFormat && (
+          <ActionButton
+            icon={<SlidersHorizontal className="h-3 w-3" aria-hidden="true" />}
+            label={t("media.formatAction")}
+            tone="accent"
+            disabled={mediaBusy || mediaExporting}
+            onClick={() => void formatCompletedDownload(row.downloadId)}
+          />
+        )}
+        <ActionButton
+          icon={<FolderOpen className="h-3 w-3" aria-hidden="true" />}
+          label={t("toast.openFolder")}
+          onClick={() => void revealDownload(row)}
+        />
+      </div>
     )
   }
 
   return (
     <ActionButton
-      icon={<RotateCcw className="h-3 w-3" />}
+      icon={<RotateCcw className="h-3 w-3" aria-hidden="true" />}
       label={t("downloads.retry")}
       tone="accent"
       disabled={!canRetry(row)}
@@ -135,6 +155,14 @@ function RowAction({ row, live }: { row: Row; live: boolean }) {
       onClick={() => void retryDownload(row)}
     />
   )
+}
+
+async function formatCompletedDownload(downloadId: string): Promise<void> {
+  useDownloadsStore.getState().setPanelOpen(false)
+  const { opened, errorMessage } = await localMediaActions.openDownloadAndNavigate(downloadId)
+  if (!opened && errorMessage) {
+    toast.error(errorMessage)
+  }
 }
 
 /**

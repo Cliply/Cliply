@@ -39,4 +39,17 @@ export {
   TooltipContent,
   TooltipProvider
 } from "./tooltip"
+export {
+  DynamicContainer,
+  DynamicDescription,
+  DynamicDiv,
+  DynamicIsland,
+  DynamicIslandProvider,
+  DynamicIslandSizePresets,
+  DynamicTitle,
+  SIZE_PRESETS,
+  useDynamicIslandSize,
+  useScheduledAnimations
+} from "./dynamic-island"
+export { FileDropPhysics, type FileDropPhysicsProps } from "./file-drop-physics"
 export { UpdateNotification } from "./update-notification"

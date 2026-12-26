@@ -4,6 +4,7 @@ import { NativeMediaPlayer } from "@/components/media/NativeMediaPlayer"
 import { TrimScrubber } from "@/components/media/TrimScrubber"
 import { UnifiedFormatCard } from "@/components/media/UnifiedFormatCard"
 import { Button } from "@/components/ui/button"
+import { FileDropPhysics } from "@/components/ui/file-drop-physics"
 import { LocaleToggle } from "@/components/ui/locale-toggle"
 import { ModeToggle } from "@/components/ui/mode-toggle"
 import { useT } from "@/lib/i18n"
@@ -23,7 +24,7 @@ import {
   useLocalExport
 } from "@/lib/stores/localExportStore"
 import { formatStoredError, localMediaActions, useLocalMedia } from "@/lib/stores/localMediaStore"
-import { ArrowLeft, Film, FolderOpen, Loader2, Upload, X } from "lucide-react"
+import { ArrowLeft, FolderOpen, Loader2, Upload, X } from "lucide-react"
 import { useEffect, useRef, useState, type DragEvent } from "react"
 import { Link } from "react-router-dom"
 
@@ -170,7 +171,7 @@ export default function MediaPage() {
               <h1
                 ref={headingRef}
                 tabIndex={-1}
-                className="truncate font-mono text-sm font-medium text-slate-900 focus:outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-cyan-500 dark:text-white"
+                className="truncate font-mono text-sm font-medium text-slate-900 outline-none dark:text-white"
               >
                 {t("media.title")}
               </h1>
@@ -299,26 +300,30 @@ export default function MediaPage() {
         <div className="flex flex-1 items-center justify-center p-6">
           <div className="w-full max-w-lg space-y-4">
             {hasExportStatus && <ExportStatus />}
-            <div className="flex flex-col items-center rounded-3xl border-2 border-dashed border-slate-300/80 bg-white/65 px-8 py-12 text-center shadow-xl backdrop-blur-sm dark:border-slate-700/70 dark:bg-slate-800/45">
-              <div className="mb-4 flex size-14 items-center justify-center rounded-2xl bg-cyan-500/10 text-cyan-600 dark:text-cyan-400">
-                <Film className="size-7" strokeWidth={1.6} aria-hidden="true" />
-              </div>
-              <h2 className="text-balance font-space-grotesk text-lg font-semibold text-slate-900 dark:text-white">
-                {t("media.empty")}
-              </h2>
-              <p className="mt-1.5 max-w-sm text-pretty text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-                {t("media.emptyBody")}
-              </p>
-              <Button
-                type="button"
-                disabled={busy || exporting}
-                onClick={() => void localMediaActions.open()}
-                className="mt-6 h-10 touch-manipulation rounded-xl border-2 border-cyan-600 bg-cyan-600 px-5 font-mono text-xs font-semibold text-white shadow-md transition-[transform,background-color] duration-150 ease-snappy hover:border-cyan-700 hover:bg-cyan-700 active:scale-[0.97] motion-reduce:transition-none"
-              >
-                <FolderOpen className="size-4" aria-hidden="true" />
-                {t("media.open")}
-              </Button>
-            </div>
+            <FileDropPhysics
+              className="mx-auto"
+              title={t("media.empty")}
+              hint={t("media.emptyBody")}
+              buttonLabel={t("media.open")}
+              busyLabel={t("media.opening")}
+              dropActiveLabel={t("media.dropOverlay")}
+              busy={busy}
+              disabled={exporting}
+              shouldIgnoreDrag={isOutboundDragging}
+              onPick={() => void localMediaActions.open()}
+              onUpload={async (file, progress) => {
+                progress(35)
+                const ok = await localMediaActions.openDroppedFile(file)
+                if (!ok) {
+                  const latest = useLocalMedia.getState()
+                  throw new Error(
+                    formatStoredError(latest.error, latest.errorCode, latest.errorFallback) ||
+                      t("media.empty")
+                  )
+                }
+                progress(100)
+              }}
+            />
           </div>
         </div>
       )}
