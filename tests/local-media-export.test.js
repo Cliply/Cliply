@@ -183,13 +183,14 @@ test("2-pass target-size compression runs both passes with cumulative progress a
   selected = path.join(directory, "discord-10mb.mp4")
   metadata = { streams: [{ index: 0, type: "video", codec: "h264", duration: 2 }, { index: 1, type: "audio", codec: "aac", duration: 2 }], formatNames: ["mov", "mp4"], duration: 2 }
   const seenPasses = []
-  controller.runProcess = jest.fn((_exe, args, { outputFd, outputPath, onProgress }) => {
+  controller.runProcess = jest.fn((_exe, args, { outputFd, outputPath, cwd, onProgress }) => {
     const passIdx = args.indexOf("-pass")
     const passNum = args[passIdx + 1]
     const logPrefix = args[args.indexOf("-passlogfile") + 1]
-    seenPasses.push({ passNum, outputFd, outputPath })
-    syncFs.writeFileSync(`${logPrefix}-0.log`, "stats")
-    syncFs.writeFileSync(`${logPrefix}-0.log.mbtree`, "mbtree")
+    const resolvedPrefix = path.isAbsolute(logPrefix) ? logPrefix : path.join(cwd, logPrefix)
+    seenPasses.push({ passNum, outputFd, outputPath, logPrefix, cwd })
+    syncFs.writeFileSync(`${resolvedPrefix}-0.log`, "stats")
+    syncFs.writeFileSync(`${resolvedPrefix}-0.log.mbtree`, "mbtree")
     if (passNum === "2" && outputPath) {
       syncFs.writeFileSync(outputPath, "two-pass-mp4-bytes")
     }
@@ -200,7 +201,8 @@ test("2-pass target-size compression runs both passes with cumulative progress a
   await controller.exportNow({ sourceId: source.dto.sourceId, operation: "compress", targetMb: 10 })
   await controller.active.done
   expect(seenPasses.map((p) => p.passNum)).toEqual(["1", "2"])
-  expect(seenPasses[0]).toMatchObject({ outputFd: "ignore", outputPath: null })
+  expect(seenPasses[0]).toMatchObject({ outputFd: "ignore", outputPath: null, logPrefix: "pass" })
+  expect(seenPasses[0].cwd).toContain(".cliply-export-")
   expect(seenPasses[1].outputFd).toBe("ignore")
   expect(seenPasses[1].outputPath).toMatch(/output\.partial$/)
   expect(controller.job.state).toBe("completed")
@@ -212,13 +214,37 @@ test("2-pass target-size compression runs both passes with cumulative progress a
 test.each(["existing", "source", "symlink", "hardlink"])("never overwrites %s destination", async (kind) => {
   if (kind === "existing") await fs.writeFile(selected, "other")
   if (kind === "source") selected = source.selectedPath
-  if (kind === "symlink") await fs.symlink(source.selectedPath, selected)
+  if (kind === "symlink") {
+    try {
+      await fs.symlink(source.selectedPath, selected)
+    } catch (error) {
+      if (process.platform === "win32" && error.code === "EPERM") return
+      throw error
+    }
+  }
   if (kind === "hardlink") {
     await fs.link(source.selectedPath, selected)
     source.identity = await identify(source.selectedPath)
   }
   await expect(prepare()).rejects.toMatchObject({ code: "OUTPUT_EXISTS" })
   expect(await fs.readFile(source.selectedPath, "utf8")).toBe("original source")
+})
+
+test("exFAT/FAT32 volumes without hard-link support publish exclusively via O_EXCL copy without overwriting", async () => {
+  jest.spyOn(fs, "link").mockRejectedValueOnce(Object.assign(new Error("exFAT no hardlinks"), { code: "ENOSYS" }))
+  await run()
+  expect(controller.job).toMatchObject({ state: "completed" })
+  expect(await fs.readFile(selected, "utf8")).toBe("audio bytes")
+
+  // Racing destination file during exFAT fallback still refuses to overwrite
+  selected = path.join(directory, "race-exfat.wav")
+  jest.spyOn(fs, "link").mockImplementationOnce(async (_from, to) => {
+    await fs.writeFile(to, "protected existing file")
+    throw Object.assign(new Error("exFAT no hardlinks"), { code: "ENOSYS" })
+  })
+  await run()
+  expect(controller.job).toMatchObject({ state: "failed", error: "OUTPUT_EXISTS" })
+  expect(await fs.readFile(selected, "utf8")).toBe("protected existing file")
 })
 
 test("destination race after validation preserves the third-party file", async () => {
@@ -302,7 +328,9 @@ test("isLocalAbsolutePath blocks Windows mixed-slash UNC, NT namespace, and driv
     "/\\host\\share\\clip.mp4",
     "\\??\\UNC\\host\\share\\clip.mp4",
     "\\\\?\\UNC\\host\\share\\clip.mp4",
-    "\\foo\\bar.mp4"
+    "\\foo\\bar.mp4",
+    "C:\\Users\\me\\clip.txt:hidden.mp4",
+    "\\\\?\\C:\\Users\\me\\clip.txt:hidden.mp4"
   ]) {
     expect(isLocalAbsolutePath(bad, "win32")).toBe(false)
   }

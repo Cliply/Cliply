@@ -110,9 +110,9 @@ jobs:
         if: runner.os != 'Windows'
         run: npm test
 
-      - name: Test download recovery on Windows
+      - name: Test Windows local-media, recovery, and filesystem suites
         if: runner.os == 'Windows'
-        run: npm test -- --runInBand tests/download-recovery.test.js tests/error-taxonomy.test.js
+        run: npm test -- --runInBand tests/download-recovery.test.js tests/error-taxonomy.test.js tests/local-media.test.js tests/local-media-export.test.js tests/local-media-export-process.test.js tests/local-media-format-plan.test.js tests/local-media-hw-accel.test.js tests/local-media-ipc.test.js tests/local-media-preview.test.js tests/local-media-probe.test.js tests/local-media-renderer-url.test.js tests/packaged-smoke-cleanup.test.js tests/installed-artifacts.test.js tests/ytdlp-fs-ops.test.js
 
       - name: Test renderer
         run: npm run test:renderer

@@ -3,6 +3,7 @@ import { useT } from "./lib/i18n"
 import { HashRouter, Route, Routes } from "react-router-dom"
 import { DownloadsPanel } from "./components/downloads"
 import { ThemeProvider } from "./components/theme/theme-provider"
+import { WindowTitlebar } from "./components/window/WindowTitlebar"
 import "./index.css"
 import { Providers } from "./lib/providers"
 import { DisclaimerPage } from "./pages/DisclaimerPage"
@@ -37,6 +38,8 @@ function App() {
       >
         <Providers>
           <div className="min-h-screen overflow-x-hidden bg-background text-foreground">
+            <WindowTitlebar />
+
             <Routes>
               <Route path="/" element={<HomePage />} />
               <Route path="/media" element={<Suspense fallback={<p role="status" className="p-8">{t("media.loading")}</p>}><MediaPage /></Suspense>} />

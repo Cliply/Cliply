@@ -67,7 +67,10 @@ async function runNative({ directory, ffmpeg, ffprobe }) {
   await delay(250)
   service.exports.cancel(service.exports.job.jobId); await service.exports.active.done
   assert.equal(service.exports.job.state, "cancelled"); assert.equal(fs.existsSync(output), false)
-  assert.throws(() => process.kill(capturedPid, 0), error => error.code === "ESRCH")
+  assert.throws(
+    () => process.kill(capturedPid, 0),
+    error => error.code === "ESRCH" || (process.platform === "win32" && error.code === "EPERM")
+  )
   await service.shutdown()
   assert.equal(fs.readdirSync(directory).some(name => name.startsWith(".cliply-export-")), false)
   const crash = await crashCheck({ directory, ffmpeg, ffprobe })
@@ -101,7 +104,15 @@ async function crashCheck({ directory, ffmpeg, ffprobe }) {
     assert(fs.existsSync(pidFile), diagnostics)
     const pids = JSON.parse(fs.readFileSync(pidFile, "utf8"))
     const closed = new Promise(resolve => owner.once("close", resolve)); owner.kill("SIGKILL"); await closed
-    const alive = pid => { try { process.kill(pid, 0); return true } catch (error) { if (error.code === "ESRCH") return false; throw error } }
+    const alive = pid => {
+      try {
+        process.kill(pid, 0)
+        return true
+      } catch (error) {
+        if (error.code === "ESRCH" || (process.platform === "win32" && error.code === "EPERM")) return false
+        throw error
+      }
+    }
     for (let i = 0; i < 200 && (alive(pids.worker) || alive(pids.helper)); i++) await delay(20)
     assert.equal(alive(pids.worker), false, "orphan supervisor exited")
     assert.equal(alive(pids.helper), false, "orphan FFmpeg exited")

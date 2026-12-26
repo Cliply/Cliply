@@ -3,7 +3,7 @@ const path = require("node:path")
 const { MediaError } = require("./errors")
 
 // The tiny worker also drains FFmpeg if this application's IPC endpoint dies.
-function startExportProcess(executable, args, { inputFd, outputFd, onProgress = () => {},
+function startExportProcess(executable, args, { inputFd, outputFd, cwd, onProgress = () => {},
   spawnProcess = spawn, timeoutMs = 6 * 60 * 60 * 1000, killGraceMs = 500, drainMs = 2000 } = {}) {
   let child, ended = false, settled = false, failure, timer, escalation, drainTimer
   let resolveResult, rejectResult, resolveClosed
@@ -31,7 +31,9 @@ function startExportProcess(executable, args, { inputFd, outputFd, onProgress = 
     resolveClosed()
   }
   try {
-    child = spawnProcess(process.execPath, [path.join(__dirname, "export-worker.js"), executable, JSON.stringify(args)], {
+    const workerArgs = [path.join(__dirname, "export-worker.js"), executable, JSON.stringify(args)]
+    if (cwd) workerArgs.push(cwd)
+    child = spawnProcess(process.execPath, workerArgs, {
       shell: false, windowsHide: true, stdio: [inputFd, outputFd, "pipe", "ipc"],
       env: { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toUpperCase() !== "FFREPORT")), ELECTRON_RUN_AS_NODE: "1" } })
     child.stderr.on("data", chunk => {

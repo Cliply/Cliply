@@ -153,9 +153,14 @@ class CliplyApp {
   // init services
   async initializeServices() {
     try {
-      const resourcesPath = isDev
-        ? path.join(__dirname, "..", "..")
-        : process.resourcesPath
+      const isUnpackagedElectron =
+        app?.isPackaged === false &&
+        typeof process.resourcesPath === "string" &&
+        process.resourcesPath.includes(`${path.sep}node_modules${path.sep}electron${path.sep}`)
+      const resourcesPath =
+        isDev || isUnpackagedElectron
+          ? path.join(__dirname, "..", "..")
+          : process.resourcesPath
 
       // one settings store for the whole main process. ipc-handlers falls back
       // to constructing its own when the bag does not carry one, and two of
@@ -419,24 +424,31 @@ class CliplyApp {
     app.on("web-contents-created", (event, contents) => {
       // prevent navigation to external urls
       contents.on("will-navigate", (event, navigationUrl) => {
-        const parsedUrl = new URL(navigationUrl)
-
-        if (parsedUrl.origin !== "http://localhost:5173" && isDev) {
-          // allow dev server in development
-        } else if (!isDev && !navigationUrl.startsWith("file://")) {
-          event.preventDefault()
+        try {
+          const parsedUrl = new URL(navigationUrl)
+          if (isDev && parsedUrl.origin === "http://localhost:5173") {
+            return
+          }
+          if (!isDev && parsedUrl.protocol === "file:") {
+            return
+          }
+        } catch {
+          /* fall through to preventDefault */
         }
+        event.preventDefault()
       })
 
       // prevent new window creation
       contents.setWindowOpenHandler(({ url }) => {
-        shell.openExternal(url)
+        try {
+          const parsed = new URL(url)
+          if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+            Promise.resolve(shell.openExternal(parsed.href)).catch(() => {})
+          }
+        } catch {
+          /* refuse malformed or non-http(s) URLs */
+        }
         return { action: "deny" }
-      })
-
-      // disable node integration in new webcontents
-      contents.on("new-window", (event) => {
-        event.preventDefault()
       })
     })
   }
@@ -764,9 +776,10 @@ class CliplyApp {
 // In Electron 45+, browser_init / default_app ESM bootstrap sets require.main
 // to the internal "electron" module and loads the app entry with module.parent === null.
 const isDirectMainEntry =
-  require.main === module ||
-  (Boolean(process.versions.electron) &&
-    (module.parent == null || module.parent.id === "electron"))
+  process.env.CLIPLY_DISABLE_AUTO_BOOT !== "1" &&
+  (require.main === module ||
+    (Boolean(process.versions.electron) &&
+      (module.parent == null || module.parent.id === "electron")))
 
 if (isDirectMainEntry) {
   require("./services/local-media/preview").registerMediaScheme(require("electron").protocol)

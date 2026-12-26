@@ -4,7 +4,7 @@ const path = require("node:path")
 const { randomUUID } = require("node:crypto")
 const { MediaError } = require("./errors")
 const { planExport, validateOutput } = require("./format-plan")
-const { ExportOutput, destination, key } = require("./export-output")
+const { ExportOutput, destination, key, stamp } = require("./export-output")
 const { startExportProcess } = require("./export-process")
 const { startProbe } = require("./probe")
 const { EMPTY_CAPABILITIES } = require("./hw-accel")
@@ -344,6 +344,7 @@ class LocalExport {
               inputFd: input.fd,
               outputFd: "ignore",
               outputPath: pass.writesOutput ? owned.partial : null,
+              cwd: owned.directory,
               onProgress: (seconds) => {
                 if (this.active !== active || this.job.state !== "running") return
                 const duration = Math.max(0.1, plan.profile.duration || 0.1)
@@ -366,8 +367,11 @@ class LocalExport {
         }
       }
 
+      // Run 2-pass log I/O relative to `cwd: owned.directory` ("pass") so
+      // libx264's 260-wchar MAX_PATH stack buffer on Windows never overflows
+      // inside deep OneDrive or nested folders.
       const passContext = {
-        passLogPrefix: path.join(owned.directory, "pass"),
+        passLogPrefix: "pass",
         outputPath: owned.partial
       }
       const primaryPasses = plan.profile.buildPasses(passContext)
@@ -407,9 +411,14 @@ class LocalExport {
       // Publication is the cancellation commit point. Once entered, cancel
       // cannot report cancellation while the atomic link may have succeeded.
       this.update({ state: "publishing", outputBytes: finalBytes })
-      await this.output.publish(owned)
+      const published = await this.output.publish(owned)
       active.published = true
-      this.completed = { jobId: this.job.jobId, path: owned.final, fileKey: owned.fileKey }
+      this.completed = {
+        jobId: this.job.jobId,
+        path: owned.final,
+        fileKey: published?.fileKey || owned.fileKey,
+        stamp: published?.stamp || null
+      }
       terminal = "completed"
     } catch (error) {
       const safe = safeError(error)
@@ -493,7 +502,10 @@ class LocalExport {
   async reveal(jobId) {
     if (!this.completed || this.completed.jobId !== jobId) throw new MediaError("JOB_UNKNOWN")
     const stat = await fs.lstat(this.completed.path, { bigint: true })
-    if (!stat.isFile() || `${stat.dev}:${stat.ino}` !== this.completed.fileKey) {
+    const unchanged = this.completed.stamp
+      ? stamp(stat) === this.completed.stamp
+      : `${stat.dev}:${stat.ino}` === this.completed.fileKey
+    if (!stat.isFile() || !unchanged) {
       throw new MediaError("OUTPUT_CHANGED")
     }
     await this.revealOutput(this.completed.path)
@@ -506,7 +518,10 @@ class LocalExport {
     if (!this.completed || this.completed.jobId !== jobId) return null
     try {
       const stat = syncFs.lstatSync(this.completed.path, { bigint: true })
-      if (!stat.isFile() || `${stat.dev}:${stat.ino}` !== this.completed.fileKey) return null
+      const unchanged = this.completed.stamp
+        ? stamp(stat) === this.completed.stamp
+        : `${stat.dev}:${stat.ino}` === this.completed.fileKey
+      if (!stat.isFile() || !unchanged) return null
       return this.completed.path
     } catch {
       return null

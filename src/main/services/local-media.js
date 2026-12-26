@@ -139,7 +139,15 @@ class LocalMediaService {
     if (this.source && this.exports.completed?.path) {
       const resolved = await fs.realpath(droppedPath).catch(() => null)
       if (resolved && resolved === this.exports.completed.path) {
-        return { cancelled: true, source: this.source.dto }
+        const stat = await fs.lstat(resolved, { bigint: true }).catch(() => null)
+        const sameStamp =
+          stat &&
+          (this.exports.completed.stamp
+            ? fileStamp(stat) === this.exports.completed.stamp
+            : `${stat.dev}:${stat.ino}` === this.exports.completed.fileKey)
+        if (sameStamp) {
+          return { cancelled: true, source: this.source.dto }
+        }
       }
     }
     return this._openWithSelector(async () => droppedPath)

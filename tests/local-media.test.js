@@ -17,7 +17,14 @@ beforeEach(async () => {
   sourcePath = path.join(root, "original.mp4")
   await fs.writeFile(sourcePath, "synthetic media")
 })
-afterEach(async () => { await fs.rm(root, { recursive: true, force: true }) })
+afterEach(async () => {
+  await fs.rm(root, {
+    recursive: true,
+    force: true,
+    maxRetries: process.platform === "win32" ? 5 : 0,
+    retryDelay: 100
+  })
+})
 
 test("opening registers a path-free opaque source, distinct capabilities and actual stream IDs", async () => {
   const media = service()
@@ -86,7 +93,14 @@ test("preview invalidation reports SOURCE_CHANGED once and then settles cleanly;
   const opened = await media.open()
   const exportedPath = path.join(root, "exported.mp4")
   await fs.writeFile(exportedPath, "exported")
-  media.exports.completed = { jobId: "j1", path: await fs.realpath(exportedPath), fileKey: "1:2" }
+  const realExported = await fs.realpath(exportedPath)
+  const expStat = await fs.lstat(realExported, { bigint: true })
+  media.exports.completed = {
+    jobId: "j1",
+    path: realExported,
+    fileKey: `${expStat.dev}:${expStat.ino}`,
+    stamp: [expStat.dev, expStat.ino, expStat.size, expStat.mtimeNs].join(":")
+  }
   const ignoredDrop = await media.openDropped(exportedPath)
   expect(ignoredDrop).toEqual({ cancelled: true, source: opened.source })
 
@@ -99,7 +113,12 @@ test("a symlink retargeted while probing cannot register the substituted file", 
   const link = path.join(root, "link.mp4")
   const other = path.join(root, "other.mp4")
   await fs.writeFile(other, "synthetic media")
-  await fs.symlink(sourcePath, link)
+  try {
+    await fs.symlink(sourcePath, link)
+  } catch (error) {
+    if (process.platform === "win32" && error.code === "EPERM") return
+    throw error
+  }
   const media = service({ selectFile: async () => link, runProbe: () => ({ ...completed(), result: (async () => {
     await fs.unlink(link)
     await fs.symlink(other, link)

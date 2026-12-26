@@ -82,7 +82,7 @@ export function URLInput({
       <div
         className={cn(
           "relative border transition-all duration-500 ease-[cubic-bezier(0.4,0,0.2,1)]",
-          "rounded-2xl has-[[aria-expanded=true]]:rounded-3xl",
+          "rounded-2xl has-[[aria-expanded=true]]:z-20 has-[[aria-expanded=true]]:rounded-3xl",
           "dark:bg-slate-800/60 dark:border-slate-700/60 dark:backdrop-blur-sm",
           "dark:focus-within:border-slate-600/70 dark:hover:border-slate-600/70",
           "bg-white/90 border-slate-200/60 backdrop-blur-sm",

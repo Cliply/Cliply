@@ -8,7 +8,12 @@ const { app, BrowserWindow, dialog } = require("electron")
 const path = require("path")
 const { pathToFileURL } = require("node:url")
 const { trustedUrl } = require("./services/local-media/preview")
+const { IPC_CHANNELS } = require("./utils/constants")
 const isDev = process.env.NODE_ENV === "development"
+
+// traffic light position that vertically centers macOS window controls inside
+// the renderer's 38px hiddenInset titlebar strip (13px + 12px dots + 13px)
+const MACOS_TRAFFIC_LIGHT_POSITION = { x: 14, y: 13 }
 
 // the site the embed player is told it is embedded on. it has to name a real
 // site that is not youtube itself - a youtube.com referer is refused as a
@@ -49,7 +54,7 @@ function giveYouTubeEmbedsAReferer(cliplyApp) {
 // create main window
 function createWindow(cliplyApp) {
   // create browser window
-  cliplyApp.mainWindow = new BrowserWindow({
+  const win = new BrowserWindow({
     width: 1200,
     height: 800,
     minWidth: 800,
@@ -68,13 +73,34 @@ function createWindow(cliplyApp) {
       disableBlinkFeatures: "Auxclick"
     },
     icon: cliplyApp.getAppIcon(),
-    titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default"
+    titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default",
+    ...(process.platform === "darwin"
+      ? { trafficLightPosition: MACOS_TRAFFIC_LIGHT_POSITION }
+      : {})
   })
+  cliplyApp.mainWindow = win
 
   cliplyApp.giveYouTubeEmbedsAReferer()
   // Remote embeds never navigate the application host or open privileged windows.
-  cliplyApp.mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }))
-  cliplyApp.mainWindow.webContents.on("will-navigate", (event, url) => {
+  // Clicking "Watch on YouTube" inside the YouTube embed iframe hands off only
+  // verified https YouTube watch URLs to the system browser.
+  cliplyApp.mainWindow.webContents.setWindowOpenHandler?.((details) => {
+    const embedOrigin = details?.frame?.url || details?.referrer?.url || ""
+    if (embedOrigin.startsWith("https://www.youtube.com/embed/")) {
+      try {
+        const parsed = new URL(details.url)
+        if (
+          parsed.protocol === "https:" &&
+          ["www.youtube.com", "youtube.com", "m.youtube.com", "youtu.be"].includes(parsed.hostname)
+        ) {
+          const { shell } = require("electron")
+          Promise.resolve(shell.openExternal(parsed.href)).catch(() => {})
+        }
+      } catch { /* ignore malformed popup URL */ }
+    }
+    return { action: "deny" }
+  })
+  cliplyApp.mainWindow.webContents.on?.("will-navigate", (event, url) => {
     try {
       const target = new URL(url)
       target.hash = ""
@@ -82,6 +108,20 @@ function createWindow(cliplyApp) {
     } catch { /* refuse malformed navigation too */ }
     event.preventDefault()
   })
+
+  // notify the renderer when native fullscreen changes so macOS can collapse
+  // its hiddenInset titlebar clearance when traffic lights hide
+  const notifyFullscreen = (isFullscreen) => {
+    if (!win.isDestroyed() && !win.webContents?.isDestroyed?.()) {
+      win.webContents.send(
+        IPC_CHANNELS.WINDOW_FULLSCREEN_CHANGED,
+        isFullscreen
+      )
+    }
+  }
+
+  win.on("enter-full-screen", () => notifyFullscreen(true))
+  win.on("leave-full-screen", () => notifyFullscreen(false))
 
   // window event handlers
   cliplyApp.mainWindow.on("closed", cliplyApp.onWindowClosed)
@@ -183,7 +223,7 @@ function onWindowClosed(cliplyApp) {
 // get app icon path
 function getAppIcon() {
   const iconName = process.platform === "win32" ? "icon.ico" : "icon.png"
-  if (app.isPackaged && process.platform === "linux") {
+  if (app.isPackaged) {
     return path.join(process.resourcesPath, "assets", iconName)
   }
   return path.join(__dirname, "..", "..", "assets", iconName)
@@ -191,6 +231,7 @@ function getAppIcon() {
 
 module.exports = {
   EMBED_REFERER,
+  MACOS_TRAFFIC_LIGHT_POSITION,
   giveYouTubeEmbedsAReferer,
   createWindow,
   loadApplication,

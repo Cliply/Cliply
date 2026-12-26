@@ -821,7 +821,10 @@ class IPCHandlers {
     // is told now and the download answers later
     if (!this.potInstaller || !this.potInstaller.canInstall()) return false
 
-    const needed = !this.engine.getPotPaths()
+    const needed =
+      typeof this.potInstaller.isCurrentInstalled === "function"
+        ? !this.potInstaller.isCurrentInstalled()
+        : !this.engine.getPotPaths()
 
     this.potInstaller
       .ensureInstalled()
@@ -976,6 +979,10 @@ class IPCHandlers {
     ipcMain.handle(
       IPC_CHANNELS.SYSTEM_GET_DIAGNOSTICS,
       this.handleGetDiagnostics.bind(this)
+    )
+    ipcMain.handle(
+      IPC_CHANNELS.WINDOW_IS_FULLSCREEN,
+      this.handleIsFullscreen.bind(this)
     )
 
     // telemetry
@@ -2225,11 +2232,15 @@ class IPCHandlers {
     try {
       this.validateRequest(data, ["url"])
       const { url } = data
+      const parsed = new URL(url)
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+        return this.createError("Unsupported external URL scheme")
+      }
 
       const { shell } = require("electron")
-      await shell.openExternal(url)
+      await shell.openExternal(parsed.href)
 
-      return this.createSuccess({ opened: true, url })
+      return this.createSuccess({ opened: true, url: parsed.href })
     } catch (error) {
       console.error("Open external URL failed:", error.message)
       return this.createError("Failed to open external URL")
@@ -2257,6 +2268,17 @@ class IPCHandlers {
       ffmpegAvailable,
       ytDlpVersion
     })
+  }
+
+  // report whether the main window is currently in native fullscreen
+  async handleIsFullscreen(_event) {
+    const isFullscreen = Boolean(
+      this.mainWindow &&
+        !this.mainWindow.isDestroyed() &&
+        typeof this.mainWindow.isFullScreen === "function" &&
+        this.mainWindow.isFullScreen()
+    )
+    return this.createSuccess({ isFullscreen })
   }
 
   // open user's downloads folder
@@ -2377,10 +2399,13 @@ class IPCHandlers {
     if (this._dragIcon) return this._dragIcon
     try {
       const { nativeImage } = require("electron")
-      const { getAppIcon } = require("./window")
-      const iconPath = getAppIcon?.()
-      if (iconPath) {
-        const img = nativeImage.createFromPath(iconPath)
+      // Chromium nativeImage.createFromPath decodes PNG/JPEG (not .ico), so
+      // always resolve PNG icons across Windows, macOS, and Linux.
+      const assetsDir = app.isPackaged
+        ? path.join(process.resourcesPath, "assets")
+        : path.join(__dirname, "..", "..", "assets")
+      for (const name of ["icon-48x48.png", "icon.png", "icon-16x16.png"]) {
+        const img = nativeImage.createFromPath(path.join(assetsDir, name))
         if (!img.isEmpty()) {
           this._dragIcon = img.resize({ width: 48, height: 48 })
           return this._dragIcon
@@ -2664,7 +2689,8 @@ class IPCHandlers {
       "download:clear-history",
       "download:remove-history",
       "system:show-in-folder",
-      "settings:get-download-count"
+      "settings:get-download-count",
+      IPC_CHANNELS.WINDOW_IS_FULLSCREEN
     ]
 
     invokeChannels.forEach((channel) => {

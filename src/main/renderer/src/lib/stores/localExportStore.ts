@@ -186,13 +186,15 @@ export const localExportActions = {
     })
   },
   drag: (jobId: string) => {
-    useLocalExport.setState({ outboundDragUntil: Date.now() + 15000 })
+    useLocalExport.setState({ outboundDragUntil: Date.now() + 2500 })
     if (typeof window !== "undefined") {
       const clear = () => {
         window.removeEventListener("pointermove", onPointerMove)
         window.removeEventListener("pointerup", clear)
         window.removeEventListener("mouseup", clear)
         window.removeEventListener("drop", clear)
+        window.removeEventListener("dragend", clear)
+        window.removeEventListener("blur", clear)
         useLocalExport.setState({ outboundDragUntil: 0 })
       }
       const onPointerMove = (event: globalThis.PointerEvent) => {
@@ -202,6 +204,8 @@ export const localExportActions = {
       window.addEventListener("pointerup", clear, { once: true })
       window.addEventListener("mouseup", clear, { once: true })
       window.addEventListener("drop", clear, { once: true })
+      window.addEventListener("dragend", clear, { once: true })
+      window.addEventListener("blur", clear, { once: true })
     }
     mediaApi.dragOutput(jobId)
   }

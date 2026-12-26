@@ -58,6 +58,9 @@ jobs:
       - name: Verify packaged helpers
         run: node scripts/verify-packaged-helpers.js --resources dist/mac-arm64/Cliply.app/Contents/Resources
 
+      - name: Verify packaged local media offline
+        run: node scripts/smoke-packaged-local-media.js --resources dist/mac-arm64/Cliply.app/Contents/Resources --isolated-path
+
       - uses: actions/upload-artifact@v4
         with:
           name: cliply-macos
@@ -103,6 +106,9 @@ jobs:
       - name: Verify packaged helpers
         run: node scripts/verify-packaged-helpers.js --resources dist/win-unpacked/resources
 
+      - name: Verify packaged local media offline
+        run: node scripts/smoke-packaged-local-media.js --resources dist/win-unpacked/resources --isolated-path
+
       - uses: actions/upload-artifact@v4
         with:
           name: cliply-windows
@@ -144,10 +150,13 @@ jobs:
       - name: Verify native Linux media operations and recovery
         run: |
           node scripts/smoke-media.js --resources dist/linux-unpacked/resources
-          node scripts/smoke-download-recovery.js --resources dist/linux-unpacked/resources
+          node scripts/smoke-download-recovery.js --resources dist/linux-unpacked/resources --local-media
 
       - name: Install Linux GUI test dependencies
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb xauth dbus-x11 weston libgtk-3-0t64 libasound2t64 libgbm1 libnss3
+
+      - name: Verify packaged local media offline on Linux
+        run: dbus-run-session -- xvfb-run --auto-servernum node scripts/smoke-packaged-local-media.js --resources dist/linux-unpacked/resources --isolated-path
 
       - name: Verify Linux AppImage launcher and installed DEB
         run: dbus-run-session -- xvfb-run --auto-servernum node scripts/smoke-packaged-linux.js

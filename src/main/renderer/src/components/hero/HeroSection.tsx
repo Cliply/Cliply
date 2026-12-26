@@ -77,7 +77,7 @@ export function HeroSection() {
         </div>
       )}
       {/* Menu - top left for wider phones, tablets, desktop */}
-      <div className="absolute top-6 left-2 z-20 hidden sm:block">
+      <div className="absolute top-[var(--chrome-top)] left-2 z-20 hidden sm:block">
         <MenuVertical
           menuItems={[
             // about and github used to sit in a row along the bottom edge.
@@ -118,7 +118,7 @@ export function HeroSection() {
       </div>
 
       {/* Language and mode toggles, with the downloads toggle under them - top right */}
-      <div className="absolute top-6 right-6 z-20 flex flex-col items-end gap-2">
+      <div className="absolute top-[var(--chrome-top)] right-6 z-20 flex flex-col items-end gap-2">
         <div className="flex items-center gap-2">
           <LocaleToggle />
           <ModeToggle />
@@ -150,7 +150,7 @@ export function HeroSection() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ duration: 0.8, delay: 0.1 }}
-          className="absolute top-6 left-1/2 -translate-x-1/2 z-20"
+          className="absolute top-[var(--chrome-top)] left-1/2 -translate-x-1/2 z-20"
         >
           <button
             onClick={() => cookieActions.open()}

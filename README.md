@@ -48,12 +48,12 @@ got an idea or found something broken? [open an issue](https://github.com/Cliply
 
 ### local media formatter
 
-this branch adds a fast, local-only video and audio formatter alongside the downloader:
+cliply includes a fast, local-only video and audio formatter alongside the downloader:
 drop any local media file (or open one from disk), trim a clip directly on the preview scrubber, convert into universal formats (`MP4 H.264`, `HEVC hvc1`, `AV1`, `WebM VP9`, `Apple ProRes 422 MOV`, `MKV`), compress to fit target file sizes (`10 MB` Discord, `25 MB` email/Slack, `50 MB`), extract or convert audio (`MP3`, `M4A`, `WAV`, `FLAC`, `Opus`), or generate crisp 256-color palette GIFs.
 
 when the source streams already match the target container, cliply performs an instant stream copy without re-encoding; when transcoding is needed, it probes and uses native GPU hardware encoders (`VideoToolbox`, `NVENC`, `QSV`, `AMF`, `VAAPI`) with automatic CPU fallback. originals stay untouched and exports publish atomically to new files with native drag-out support.
 
-builds from this branch bundle the verified ffprobe executable for the target platform.
+release builds bundle the verified ffprobe executable for the target platform.
 see the [local media architecture](docs/architecture.md#local-media-formatter)
 and [ffprobe build and source records](third-party/ffprobe/README.md).
 

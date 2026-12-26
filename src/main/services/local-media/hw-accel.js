@@ -1,14 +1,17 @@
 // Bounded 1-frame runtime GPU encoder prober adapted from Frame
 // (capabilities/hardware.rs, GPL-3.0-or-later) and Shutter Encoder (GPL-3.0).
-// Never trusts `ffmpeg -encoders` alone: feeds one 128x128 yuv420p frame via
-// stdin (no lavfi dependency) and requires frame>=1 + progress=end + exit 0.
+// Never trusts `ffmpeg -encoders` alone: feeds one 256x256 yuv420p frame via
+// stdin (no lavfi dependency; >= 192x128 so NVENC H.264/HEVC/AV1 min-dimension
+// caps pass on Turing through Blackwell) and requires frame>=1 + progress=end + exit 0.
 
 const fs = require("node:fs/promises")
+const path = require("node:path")
 const { spawn } = require("node:child_process")
 
+const PROBE_DIM = 256
 const RAW_VIDEO_FRAME = Buffer.concat([
-  Buffer.alloc(128 * 128, 16),
-  Buffer.alloc((128 * 128) / 2, 128)
+  Buffer.alloc(PROBE_DIM * PROBE_DIM, 16),
+  Buffer.alloc((PROBE_DIM * PROBE_DIM) / 2, 128)
 ])
 const RAW_AUDIO_CHUNK = Buffer.alloc(4800 * 2 * 2, 0) // 0.1s 48kHz stereo s16le
 
@@ -22,8 +25,8 @@ const PLATFORM_VIDEO_PROBES = {
     { name: "h264_nvenc", family: "h264", extraArgs: [] },
     { name: "hevc_nvenc", family: "hevc", extraArgs: [] },
     { name: "av1_nvenc", family: "av1", extraArgs: [] },
-    { name: "h264_qsv", family: "h264", extraArgs: [] },
-    { name: "hevc_qsv", family: "hevc", extraArgs: [] },
+    { name: "h264_qsv", family: "h264", pixFmt: "nv12", extraArgs: [] },
+    { name: "hevc_qsv", family: "hevc", pixFmt: "nv12", extraArgs: [] },
     { name: "h264_amf", family: "h264", extraArgs: [] },
     { name: "hevc_amf", family: "hevc", extraArgs: [] }
   ],
@@ -31,19 +34,10 @@ const PLATFORM_VIDEO_PROBES = {
     { name: "h264_nvenc", family: "h264", extraArgs: [] },
     { name: "hevc_nvenc", family: "hevc", extraArgs: [] },
     { name: "av1_nvenc", family: "av1", extraArgs: [] },
-    {
-      name: "h264_vaapi",
-      family: "h264",
-      vaapi: true,
-      extraArgs: ["-vaapi_device", "/dev/dri/renderD128", "-vf", "format=nv12,hwupload"]
-    },
-    {
-      name: "hevc_vaapi",
-      family: "hevc",
-      vaapi: true,
-      extraArgs: ["-vaapi_device", "/dev/dri/renderD128", "-vf", "format=nv12,hwupload"]
-    },
-    { name: "h264_qsv", family: "h264", extraArgs: [] }
+    { name: "h264_vaapi", family: "h264", vaapi: true, extraArgs: [] },
+    { name: "hevc_vaapi", family: "hevc", vaapi: true, extraArgs: [] },
+    { name: "h264_qsv", family: "h264", pixFmt: "nv12", extraArgs: [] },
+    { name: "hevc_qsv", family: "hevc", pixFmt: "nv12", extraArgs: [] }
   ]
 }
 
@@ -72,13 +66,43 @@ const HARDWARE_TO_SOFTWARE = {
 
 const EMPTY_CAPABILITIES = Object.freeze({
   videoEncoders: Object.freeze({}),
-  audioEncoders: Object.freeze({})
+  audioEncoders: Object.freeze({}),
+  vaapiDevice: null
 })
 
-function cleanEnv(env = process.env) {
-  return Object.fromEntries(
+function cleanHelperEnv(env = process.env) {
+  const cleaned = Object.fromEntries(
     Object.entries(env).filter(([key]) => key.toUpperCase() !== "FFREPORT")
   )
+  // Prevent AppImage's bundled ${APPDIR}/usr/lib from shadowing host GPU
+  // driver libraries (libva, *_drv_video.so, libcuda) inside ffmpeg/ffprobe.
+  if (process.platform === "linux" && cleaned.APPIMAGE && cleaned.APPDIR && cleaned.LD_LIBRARY_PATH) {
+    const appDirPrefix = `${path.resolve(cleaned.APPDIR)}${path.sep}`
+    const kept = cleaned.LD_LIBRARY_PATH
+      .split(":")
+      .filter((entry) => entry && !path.resolve(entry).startsWith(appDirPrefix))
+    if (kept.length > 0) cleaned.LD_LIBRARY_PATH = kept.join(":")
+    else delete cleaned.LD_LIBRARY_PATH
+  }
+  return cleaned
+}
+
+function cleanEnv(env = process.env) {
+  return cleanHelperEnv(env)
+}
+
+async function discoverVaapiDevices() {
+  try {
+    const entries = await fs.readdir("/dev/dri")
+    const nodes = entries
+      .filter((name) => /^renderD\d+$/.test(name))
+      .sort((a, b) => Number(a.slice(7)) - Number(b.slice(7)))
+      .slice(0, 4)
+      .map((name) => `/dev/dri/${name}`)
+    return nodes.length > 0 ? nodes : ["/dev/dri/renderD128"]
+  } catch {
+    return ["/dev/dri/renderD128"]
+  }
 }
 
 function runBoundedProbe(executable, args, inputBuffer, { spawnProcess = spawn, timeoutMs = 4000 } = {}) {
@@ -176,16 +200,24 @@ function runAudioProbe(executable, encoder, { spawnProcess = spawn, timeoutMs = 
   })
 }
 
-function buildVideoProbeArgs(spec) {
+function buildVideoProbeArgs(spec, vaapiDevice = "/dev/dri/renderD128") {
   const base = [
     "-hide_banner", "-loglevel", "error", "-nostdin", "-nostats",
     "-progress", "pipe:1",
-    "-f", "rawvideo", "-pixel_format", "yuv420p", "-video_size", "128x128", "-framerate", "1",
+    "-f", "rawvideo", "-pixel_format", "yuv420p", "-video_size", `${PROBE_DIM}x${PROBE_DIM}`, "-framerate", "1",
     "-i", "pipe:0",
     "-frames:v", "1", "-an"
   ]
   if (spec.vaapi) {
-    return [...base, ...spec.extraArgs, "-c:v", spec.name, "-f", "null", "-"]
+    return [
+      ...base,
+      "-vaapi_device", vaapiDevice,
+      "-vf", "format=nv12,hwupload",
+      ...spec.extraArgs,
+      "-c:v", spec.name,
+      "-global_quality", "25",
+      "-f", "null", "-"
+    ]
   }
   return [
     ...base,
@@ -248,12 +280,36 @@ class HardwareAccelerator {
     const specs = PLATFORM_VIDEO_PROBES[this.platform] || []
     const videoEncoders = {}
     const failedVendors = new Set()
+    let vaapiDevice = null
+    const vaapiCandidates = this.platform === "linux" ? await discoverVaapiDevices() : []
 
     for (const spec of specs) {
       // Stop probing lower-priority hardware backends once a family succeeds.
       if (videoEncoders[spec.family]) continue
       const vendor = /_(nvenc|qsv|amf|vaapi)$/.exec(spec.name)?.[1] || null
       if (vendor && failedVendors.has(vendor)) continue
+
+      if (spec.vaapi) {
+        const devices = vaapiDevice ? [vaapiDevice] : vaapiCandidates
+        let matched = false
+        for (const candidate of devices) {
+          const ok = await runBoundedProbe(
+            executable,
+            buildVideoProbeArgs(spec, candidate),
+            RAW_VIDEO_FRAME,
+            { spawnProcess: this.spawnProcess, timeoutMs: this.timeoutMs }
+          )
+          if (ok) {
+            vaapiDevice = candidate
+            videoEncoders[spec.family] = spec.name
+            matched = true
+            break
+          }
+        }
+        if (!matched && spec.family === "h264") failedVendors.add("vaapi")
+        continue
+      }
+
       const ok = await runBoundedProbe(
         executable,
         buildVideoProbeArgs(spec),
@@ -275,7 +331,8 @@ class HardwareAccelerator {
 
     return Object.freeze({
       videoEncoders: Object.freeze(videoEncoders),
-      audioEncoders: Object.freeze(audioEncoders)
+      audioEncoders: Object.freeze(audioEncoders),
+      vaapiDevice
     })
   }
 }

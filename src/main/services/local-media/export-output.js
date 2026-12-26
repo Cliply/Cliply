@@ -4,11 +4,30 @@ const { randomBytes } = require("node:crypto")
 const { MediaError } = require("./errors")
 
 const key = stat => `${stat.dev}:${stat.ino}`
+const stamp = stat => [stat.dev, stat.ino, stat.size, stat.mtimeNs].join(":")
+const WIN_RETRYABLE = new Set(["EBUSY", "EPERM", "EACCES", "ENOTEMPTY"])
+const HARDLINK_UNSUPPORTED = new Set(["ENOSYS", "ENOTSUP", "EOPNOTSUPP", "EXDEV", "EPERM", "EINVAL"])
+
+async function winFsRetry(operation) {
+  for (let attempt = 0; ; ) {
+    try {
+      return await operation()
+    } catch (error) {
+      if (process.platform !== "win32" || !WIN_RETRYABLE.has(error?.code) || attempt >= 6) {
+        throw error
+      }
+      attempt += 1
+      await new Promise((resolve) => setTimeout(resolve, 50 * attempt))
+    }
+  }
+}
+
 function isLocalAbsolutePath(value, platform = process.platform) {
   if (typeof value !== "string" || value.includes("\0")) return false
   if (platform === "win32") {
     if (/^\\\\\?\\UNC(?:[\\/]|$)/i.test(value) || value.startsWith("\\??\\")) return false
-    return /^(?:\\\\\?\\)?[A-Za-z]:[\\/]/.test(value)
+    const stripped = value.startsWith("\\\\?\\") ? value.slice(4) : value
+    return /^[A-Za-z]:[\\/]/.test(stripped) && !stripped.slice(2).includes(":")
   }
   return value.startsWith("/") && !value.startsWith("//")
 }
@@ -102,7 +121,7 @@ class ExportOutput {
     // directory identity plus emptiness is enough to finish that last step;
     // a replacement directory or any remaining content still needs its marker.
     if ((await fs.readdir(record.directory)).length === 0) {
-      await fs.rmdir(record.directory)
+      await winFsRetry(() => fs.rmdir(record.directory))
       await fs.unlink(this.ledger)
       return
     }
@@ -116,16 +135,16 @@ class ExportOutput {
       try {
         const stat = await fs.lstat(file, { bigint: true })
         if (!stat.isFile() || stat.isSymbolicLink()) throw new MediaError("EXPORT_CLEANUP")
-        await fs.unlink(file)
+        await winFsRetry(() => fs.unlink(file))
       } catch (error) { if (error.code !== "ENOENT") throw error }
     }
     try {
       const stat = await fs.lstat(record.partial, { bigint: true })
       if (!stat.isFile() || stat.isSymbolicLink() || key(stat) !== record.fileKey) throw new MediaError("EXPORT_CLEANUP")
-      await fs.unlink(record.partial)
+      await winFsRetry(() => fs.unlink(record.partial))
     } catch (error) { if (error.code !== "ENOENT") throw error }
-    await fs.unlink(path.join(record.directory, ".owner"))
-    await fs.rmdir(record.directory)
+    await winFsRetry(() => fs.unlink(path.join(record.directory, ".owner")))
+    await winFsRetry(() => fs.rmdir(record.directory))
     await fs.unlink(this.ledger)
   }
   async publish(record) {
@@ -134,9 +153,53 @@ class ExportOutput {
     const stat = await fs.lstat(record.partial, { bigint: true })
     if (!stat.isFile() || stat.isSymbolicLink() || key(stat) !== record.fileKey) throw new MediaError("OUTPUT_INVALID")
     // Hard-link creation is atomic and fails if any destination already exists.
-    // Never fall back to rename/copy-overwrite on unsupported filesystems.
-    await fs.link(record.partial, record.final)
+    // On exFAT/FAT32/FUSE volumes that lack hard links, fall back strictly to
+    // O_CREAT|O_EXCL ("wx") exclusive stream creation so existing files or
+    // symlinks are never overwritten or followed.
+    try {
+      await fs.link(record.partial, record.final)
+    } catch (error) {
+      if (!HARDLINK_UNSUPPORTED.has(error?.code)) throw error
+      await absent(record.final)
+      await this._exclusiveCopy(record)
+    }
+    const finalStat = await fs.lstat(record.final, { bigint: true })
+    return { fileKey: key(finalStat), stamp: stamp(finalStat) }
+  }
+  async _exclusiveCopy(record) {
+    let src, dst, dstKey = null, completed = false
+    try {
+      src = await fs.open(record.partial, "r")
+      const srcStat = await src.stat({ bigint: true })
+      if (!srcStat.isFile() || key(srcStat) !== record.fileKey) throw new MediaError("OUTPUT_INVALID")
+      dst = await fs.open(record.final, "wx", 0o644)
+      dstKey = key(await dst.stat({ bigint: true }))
+      const buffer = Buffer.allocUnsafe(256 * 1024)
+      for (let offset = 0; ; ) {
+        const { bytesRead } = await src.read(buffer, 0, buffer.length, offset)
+        if (bytesRead === 0) break
+        let written = 0
+        while (written < bytesRead) {
+          const res = await dst.write(buffer, written, bytesRead - written)
+          written += res.bytesWritten
+        }
+        offset += bytesRead
+      }
+      await dst.sync()
+      completed = true
+    } finally {
+      await src?.close().catch(() => {})
+      await dst?.close().catch(() => {})
+      if (!completed && dstKey) {
+        try {
+          const check = await fs.lstat(record.final, { bigint: true })
+          if (check.isFile() && !check.isSymbolicLink() && key(check) === dstKey) {
+            await winFsRetry(() => fs.unlink(record.final))
+          }
+        } catch { /* best-effort rollback of our own O_EXCL file */ }
+      }
+    }
   }
 }
 
-module.exports = { ExportOutput, destination, checkDestination, key, isLocalAbsolutePath }
+module.exports = { ExportOutput, destination, checkDestination, key, stamp, isLocalAbsolutePath }

@@ -225,8 +225,9 @@ function buildVideoFilter({ video, maxHeight, maxFps, forceEven, vaapi = false }
   return filters.length ? ["-vf", filters.join(",")] : []
 }
 
-function videoEncoderArgs(encoder, family, height) {
+function videoEncoderArgs(encoder, family, height, capabilities) {
   const crf = resolutionCrf(family, height)
+  const vaapiDevice = capabilities?.vaapiDevice || "/dev/dri/renderD128"
   switch (encoder) {
     case "h264_videotoolbox":
       return ["-c:v", "h264_videotoolbox", "-q:v", "65", "-profile:v", "high", "-pix_fmt", "yuv420p", "-allow_sw", "1"]
@@ -237,7 +238,7 @@ function videoEncoderArgs(encoder, family, height) {
     case "h264_amf":
       return ["-c:v", "h264_amf", "-rc", "cqp", "-qp_i", String(crf), "-qp_p", String(crf + 1), "-pix_fmt", "yuv420p"]
     case "h264_vaapi":
-      return ["-vaapi_device", "/dev/dri/renderD128", "-c:v", "h264_vaapi", "-qp", String(crf + 1)]
+      return ["-vaapi_device", vaapiDevice, "-c:v", "h264_vaapi", "-global_quality", String(crf + 1)]
     case "libx264":
       return ["-c:v", "libx264", "-preset", "fast", "-crf", String(crf), "-profile:v", "high", "-pix_fmt", "yuv420p"]
     case "hevc_videotoolbox":
@@ -249,7 +250,7 @@ function videoEncoderArgs(encoder, family, height) {
     case "hevc_amf":
       return ["-c:v", "hevc_amf", "-rc", "cqp", "-qp_i", String(crf), "-qp_p", String(crf + 1), "-tag:v", "hvc1"]
     case "hevc_vaapi":
-      return ["-vaapi_device", "/dev/dri/renderD128", "-c:v", "hevc_vaapi", "-qp", String(crf + 1), "-tag:v", "hvc1"]
+      return ["-vaapi_device", vaapiDevice, "-c:v", "hevc_vaapi", "-global_quality", String(crf + 1), "-tag:v", "hvc1"]
     case "libx265":
       return ["-c:v", "libx265", "-preset", "medium", "-crf", String(crf), "-pix_fmt", "yuv420p", "-tag:v", "hvc1"]
     case "av1_nvenc":
@@ -368,7 +369,7 @@ function planConvert(source, request, capabilities) {
 
     const vArgs = copyingVideo
       ? ["-c:v", "copy", ...(video.codec === "hevc" && ["mp4", "mov"].includes(preset.container) ? ["-tag:v", "hvc1"] : [])]
-      : videoEncoderArgs(encoder, preset.family, dims?.height)
+      : videoEncoderArgs(encoder, preset.family, dims?.height, capabilities)
 
     const aArgs = !audio
       ? ["-an"]
@@ -457,7 +458,7 @@ function planCompress(source, request, capabilities) {
             : encoder === "h264_amf"
               ? ["-c:v", "h264_amf", "-rc", "cqp", "-qp_i", "26", "-qp_p", "27", "-pix_fmt", "yuv420p"]
               : encoder === "h264_vaapi"
-                ? ["-vaapi_device", "/dev/dri/renderD128", "-c:v", "h264_vaapi", "-qp", "27"]
+                ? ["-vaapi_device", capabilities?.vaapiDevice || "/dev/dri/renderD128", "-c:v", "h264_vaapi", "-global_quality", "27"]
                 : ["-c:v", "libx264", "-preset", "medium", "-crf", "26", "-profile:v", "high", "-pix_fmt", "yuv420p"]
       const audioCaps = encoder === "libx264" && isHardwareEncoder(hwEncoder) ? EMPTY_CAPABILITIES : capabilities
       return [

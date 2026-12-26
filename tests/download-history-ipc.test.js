@@ -581,7 +581,8 @@ describe("the list main pushes and answers with", () => {
       // the panel's second pass added these two, and they are unregistered on
       // the same path for the same reason
       "system:show-in-folder",
-      "settings:get-download-count"
+      "settings:get-download-count",
+      "window:is-fullscreen"
     ])
   })
 })

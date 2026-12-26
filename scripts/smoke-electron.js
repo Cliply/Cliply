@@ -29,11 +29,21 @@ if (!process.versions.electron) {
     // Source-tree Electron has no installed AppArmor profile on CI. Packaged
     // Linux checks exercise the real launchers without this test-only flag.
     if (process.platform === "linux" && process.env.CLIPLY_SMOKE_NO_SANDBOX === "1") args.push("--no-sandbox")
+    const outerTimeout = process.env.CLIPLY_SMOKE_LONG_MEDIA === "1"
+      ? 165000
+      : process.env.CLIPLY_SMOKE_INTEGRATION === "1"
+        ? 95000
+        : 60000
     result = spawnSync(require("electron"), args, {
-      env, stdio: "inherit", timeout: 60000
+      env, stdio: "inherit", timeout: outerTimeout
     })
   } finally {
-    fs.rmSync(userData, { recursive: true, force: true })
+    fs.rmSync(userData, {
+      recursive: true,
+      force: true,
+      maxRetries: process.platform === "win32" ? 5 : 0,
+      retryDelay: 100
+    })
   }
   if (result.error) console.error(result.error.message)
   process.exit(result.status ?? 1)
@@ -46,10 +56,15 @@ if (!process.versions.electron) {
   require(path.join(appRoot, "src/main/services/local-media/preview")).registerMediaScheme(require("electron").protocol)
   app.setPath("userData", userData)
   app.setPath("sessionData", userData)
+  const innerTimeout = process.env.CLIPLY_SMOKE_LONG_MEDIA === "1"
+    ? 150000
+    : process.env.CLIPLY_SMOKE_INTEGRATION === "1"
+      ? 80000
+      : 45000
   const watchdog = setTimeout(() => {
     console.error("Electron smoke timed out")
     app.exit(1)
-  }, 45000)
+  }, innerTimeout)
 
   const fail = (error) => {
     console.error(error?.stack || error?.message || error)
@@ -116,6 +131,10 @@ if (!process.versions.electron) {
         success: true, data: { seq: 1, rows: [], lifetimeCompleted: 123 }
       }))
       ipcMain.handle("cookies:status", () => ({ success: true, data: { signed_in: false } }))
+      ipcMain.handle("window:is-fullscreen", () => ({
+        success: true,
+        data: { isFullscreen: Boolean(cliplyApp.mainWindow?.isFullScreen?.()) }
+      }))
       ipcMain.handle("video:get-info", (_event, request) => {
         assert.equal(request.platform, "instagram")
         assert.equal(request.url, "https://www.instagram.com/reel/Example123/")
@@ -163,6 +182,7 @@ if (!process.versions.electron) {
     const state = await cliplyApp.mainWindow.webContents.executeJavaScript(
       `(async () => {
         const response = await window.electronAPI.settings.getDownloadCount()
+        const fullscreen = await window.electronAPI.window.isFullscreen()
         const media = await window.electronAPI.media.open()
         const closed = await window.electronAPI.media.close()
         const mediaState = await window.electronAPI.media.getState()
@@ -171,8 +191,13 @@ if (!process.versions.electron) {
           url: "https://www.instagram.com/reel/Example123/",
           download_id: "instagram_smoke", platform: "youtube"
         })
+        const titlebar = document.querySelector("[data-window-titlebar]")
+        const titlebarStyle = titlebar ? window.getComputedStyle(titlebar) : null
         return {
           count: response.data.count,
+          isFullscreen: fullscreen.data.isFullscreen,
+          titlebarHeight: titlebar ? Math.round(titlebar.getBoundingClientRect().height) : 0,
+          titlebarDragRegion: titlebarStyle ? titlebarStyle.getPropertyValue("-webkit-app-region").trim() : null,
           media, mediaClosed: closed.data?.closed, mediaSourceAfterClose: mediaState.data?.source,
           instagramTitle: instagram.data.title,
           instagramDownloadStatus: download.data.status,
@@ -216,6 +241,13 @@ if (!process.versions.electron) {
     }
     await localMedia.shutdown()
     assert.equal(state.count, 123, "preload IPC round trip")
+    assert.equal(state.isFullscreen, false, "window fullscreen IPC round trip")
+    if (process.platform === "darwin") {
+      assert.equal(state.titlebarHeight, 38, "macOS titlebar drag strip is 38px tall")
+      assert.equal(state.titlebarDragRegion, "drag", "macOS titlebar strip is draggable")
+    } else {
+      assert.equal(state.titlebarHeight, 0, "non-macOS does not render custom titlebar strip")
+    }
     assert.equal(state.instagramTitle, "Instagram smoke", "Instagram metadata bridge")
     assert.equal(state.instagramDownloadStatus, "started", "Instagram download bridge fixes the platform")
     assert.equal(state.rendered, true, "React mounted from the built file")

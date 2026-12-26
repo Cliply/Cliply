@@ -79,7 +79,7 @@ export function DownloadsPanel() {
 
       if (!(target instanceof Element)) return
       if (panelRef.current?.contains(target)) return
-      if (target.closest("[data-downloads-toggle]")) return
+      if (target.closest("[data-downloads-toggle], [data-window-titlebar]")) return
 
       setPanelOpen(false)
     }
@@ -158,6 +158,14 @@ export function DownloadsPanel() {
             "font-space-grotesk"
           )}
         >
+          {/* Keeps the top edge draggable on macOS when the panel is open and
+              keeps the header controls cleanly below the 38px titlebar strip
+              (collapses to 0px on Windows, Linux, and macOS fullscreen). */}
+          <div
+            className="h-[var(--titlebar-height)] flex-shrink-0 app-drag"
+            aria-hidden="true"
+          />
+
           {/* no border under the header and none anywhere else: the spacing
               separates the three parts, which is the whole of the chrome */}
           <header className="flex flex-shrink-0 items-baseline justify-between gap-3 px-5 pt-5">

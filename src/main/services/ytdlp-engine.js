@@ -153,9 +153,12 @@ class YtdlpEngine {
       return this.resourcesPath
     }
 
-    // in development the repo root plays the role of resourcesPath
+    // in development (or unpackaged `electron .`) the repo root plays the role of resourcesPath
+    const isUnpackagedElectron =
+      typeof process.resourcesPath === "string" &&
+      process.resourcesPath.includes(`${path.sep}node_modules${path.sep}electron${path.sep}`)
     this.resourcesPath =
-      process.env.NODE_ENV === "development"
+      process.env.NODE_ENV === "development" || isUnpackagedElectron
         ? path.join(__dirname, "..", "..", "..")
         : process.resourcesPath || path.join(__dirname, "..", "..", "..")
 

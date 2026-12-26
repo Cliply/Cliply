@@ -19,9 +19,10 @@ const CHANNELS = [
 
 const DRAG_CHANNEL = "media:drag-output"
 
-// 16x16 subtle file badge fallback so Electron startDrag never receives an empty icon.
+// 16x16 RGBA Cliply icon badge fallback (assets/icon-16x16.png) so Electron
+// webContents.startDrag never receives an empty NativeImage.
 const FALLBACK_DRAG_ICON_DATA_URL =
-  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAQAAAC1+jfqAAAADklEQVR42mNk+M+AFzCOKhhVMPoAAI3CEBH3p8ePAAAAAElFTkSuQmCC"
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAABmJLR0QA/wD/AP+gvaeTAAABbElEQVQ4jYWRMUjUURzHP8+7COoMbUgIGnIIHELQJcRJQzBawqGGwCWCliNuC0dxEHSwxUGwITHa5KZbHJtyMCJrqpZAxxuKJO3T0O+u15+787u89/u+7/v+ft/34Ayo/eq62lSf9BIOq5/VFbUUXEV94z+87GVQzYSLwb3wf9R6GdQy4U/1rnqacU11sHivnO0/ZvvzwBjQF/V7YBO4rf4A9lJKR8UJLkaXFmZibahzMVULv9W6eq1ospSJltU19Y76y874kNRzwCQwDpSAK8A94G1K6X4YP444VWAk6/muDDSAqYw8ABaAlHHjwCiwDVwAvgNfgR3U/S7jnaqz6mrEaUcr5r6u7hYun6iP1FdRT2VnTbXS/saU0hdgWr0BTABDwDEwH28DcCvreSki1+kE/37nt8JED9XjrH7W0vd18HgAXM3qnZTSFrCYcScdu8cEG1mnT+rl4Mvqc/VQvdnL4Gk84mt1oKsw8AeporbtK5LR+wAAAABJRU5ErkJggg=="
 
 function resolveDragIcon(getDragIcon) {
   try {
@@ -30,7 +31,8 @@ function resolveDragIcon(getDragIcon) {
   } catch { /* fallback below */ }
   try {
     const { nativeImage } = require("electron")
-    return nativeImage.createFromDataURL(FALLBACK_DRAG_ICON_DATA_URL)
+    const fallback = nativeImage.createFromDataURL(FALLBACK_DRAG_ICON_DATA_URL)
+    return fallback && !fallback.isEmpty?.() ? fallback : null
   } catch {
     return null
   }
@@ -144,4 +146,4 @@ function registerLocalMedia({ ipcMain, service, getWindow, getDragIcon, isDevelo
   }
 }
 
-module.exports = { registerLocalMedia, CHANNELS, DRAG_CHANNEL }
+module.exports = { registerLocalMedia, CHANNELS, DRAG_CHANNEL, FALLBACK_DRAG_ICON_DATA_URL, resolveDragIcon }

@@ -372,7 +372,8 @@ function createMenu(cliplyApp) {
         { type: "separator" },
         {
           label: T.fullscreen,
-          accelerator: "F11",
+          accelerator:
+            process.platform === "darwin" ? "Control+Command+F" : "F11",
           role: "togglefullscreen"
         }
       ]

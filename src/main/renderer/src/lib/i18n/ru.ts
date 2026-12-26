@@ -11,7 +11,7 @@ export const ru: Record<Key, string> = {
   "media.open": "Форматировать файл",
   "media.dropHint": "или перетащите видео / аудио сюда",
   "media.opening": "Проверяем файл…",
-  "media.return": "Вернуться к редактору",
+  "media.return": "Вернуться к форматированию",
   "media.cancel": "Отмена",
   "media.back": "К загрузчику",
   "media.title": "Форматирование медиа",

@@ -44,7 +44,7 @@ the disposable runner; and extract the final AppImage payload. Existing AppImage
 launcher/update checks remain separate. These checks refuse existing Cliply
 installations and run only on native disposable GitHub runners. They compare the
 installed ASAR, bundled helpers and notices with the qualified unpacked payload,
-then check helpers, normal services, offline editor actions and download recovery.
+then check helpers, normal services, offline local-media formatter actions and download recovery.
 GUI checks use the existing isolated-entry harness on copies of installed bytes,
 with an empty helper PATH; they are not pristine signed-app, Gatekeeper or minimum-
 OS acceptance. Small per-artifact JSON evidence records identity, checks and
@@ -322,15 +322,11 @@ small UI captures and a JSON result. Plain `npm run smoke:electron` continues to
 test the missing-helper path. These development checks do not establish native
 package/helper support on other platforms or authorize any publication.
 
-The trim (`CLIPLY_SMOKE_TRIM=1`) and combined
-(`CLIPLY_SMOKE_INTEGRATION=1`) UI checks also exercise the resizable editor at
-1200×800 and 800×600, English/Russian labels, light/dark presentation and keyboard
-panel resizing without seeking. Theme and language changes run through the home
-controls, then return to the retained editor session. They assert shared font/theme
-inheritance, absence of duplicate preference controls, preview visibility, inspector width,
-absence of page overflow and separation of timeline/transport controls. The
-packaged combined UI runner includes the same checks. With
-`CLIPLY_SMOKE_EVIDENCE`, it retains layout captures and `workspace-layout.json`.
-A fixed 784×535 client-area case reproduces the smaller content area inside a
-minimum-size Windows window on every host. The preview and transport footer must
-remain visible; panel minimums share the measured space after the resize handle.
+The export (`CLIPLY_SMOKE_EXPORT=1`) and combined (`CLIPLY_SMOKE_INTEGRATION=1`)
+UI checks exercise the Local Media Formatter workspace at 1200×800 and 784×535
+(the content area inside a minimum-size Windows window), English and Russian
+labels, and light/dark presentation across `Convert`, `Compress` (2-pass target
+size and balanced CRF), `Audio`, `GIF`, trim scrubbing, cancellation, and
+post-export status pill retention across route transitions. With
+`CLIPLY_SMOKE_EVIDENCE`, the runner retains layout captures and
+`formatter-evidence.json`.

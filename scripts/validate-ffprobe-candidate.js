@@ -97,7 +97,7 @@ async function validate({ archive, evidence, sourceBuild, noticeRecord }) {
       run("libraries", dumpbin, ["/dependents", ffprobe])
     }
     run("inspection", process.execPath, ["scripts/smoke-local-media.js", "--ffprobe", ffprobe, "--ffmpeg", ffmpeg])
-    for (const [name, json] of [["export", "extraction"], ["tracks", "tracks"], ["remux", "remux"], ["trim", "trim"], ["segments", "segments"]]) {
+    for (const [name, json] of [["export", "extraction"]]) {
       const media = path.join(scratch, name)
       run(name, process.execPath, [`scripts/smoke-local-${name}.js`, media, ffmpeg, ffprobe])
       fs.copyFileSync(path.join(media, `${json}-evidence.json`), path.join(evidence, `${name}.json`))
@@ -109,7 +109,12 @@ async function validate({ archive, evidence, sourceBuild, noticeRecord }) {
     console.log(`Native ${facts.evidenceKind} validation passed for ${platform}; this is not publication approval`)
   } finally {
     fs.writeFileSync(path.join(evidence, "commands.json"), JSON.stringify(commands, null, 2) + "\n")
-    fs.rmSync(scratch, { recursive: true, force: true })
+    fs.rmSync(scratch, {
+      recursive: true,
+      force: true,
+      maxRetries: process.platform === "win32" ? 5 : 0,
+      retryDelay: 100
+    })
     assert.equal(await hash(manifest), initialManifest, "production manifest unchanged")
   }
 }

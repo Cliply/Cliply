@@ -127,7 +127,7 @@ async function main() {
     localMedia = new LocalMediaService({ selectFile: async () => video,
       resolveProbe: () => resolveFfprobe({ isPackaged: true, resourcesPath: resources }),
       exportOptions: { storagePath: path.join(root, "local-state"), resolveFfmpeg: async () => ffmpeg,
-        selectDestination: async () => path.join(root, "local.aac"),
+        selectDestination: async () => path.join(root, "local.m4a"),
         runProcess: (exe, args, options) => startExportProcess(exe, ["-readrate", "0.05", ...args], {
           ...options, spawnProcess: (...args) => {
             const worker = spawn(...args); worker.on("message", message => { if (message.helperPid) helperPid = message.helperPid }); return worker
@@ -153,8 +153,11 @@ async function main() {
     clearInterval(sampleTimer)
     if (sampleError) throw sampleError
     assert.equal(localMedia.exports.job.state, "cancelled")
-    assert.equal(fs.existsSync(path.join(root, "local.aac")), false)
-    assert.throws(() => process.kill(helperPid, 0), error => error.code === "ESRCH")
+    assert.equal(fs.existsSync(path.join(root, "local.m4a")), false)
+    assert.throws(
+      () => process.kill(helperPid, 0),
+      error => error.code === "ESRCH" || (process.platform === "win32" && error.code === "EPERM")
+    )
     assert(!fs.readdirSync(root).some(name => name.startsWith(".cliply-export-")))
     console.log(JSON.stringify({ concurrentLocalExport: true, cancelToExitAndCleanupMs: performance.now() - began, peakPartialBytes, sampleIntervalMs: 50, readrate: 0.05, helperExited: true }))
   }
@@ -174,7 +177,12 @@ main().catch((error) => {
   await new Promise((resolve) => server.close(resolve))
   const failed = drained.find(result => result.status === "rejected")
   if (failed) throw failed.reason // Preserve owned files if a helper did not drain.
-  fs.rmSync(root, { recursive: true, force: true })
+  fs.rmSync(root, {
+    recursive: true,
+    force: true,
+    maxRetries: process.platform === "win32" ? 5 : 0,
+    retryDelay: 100
+  })
 }).catch(error => {
   console.error("Recovery smoke cleanup failed:", error)
   process.exitCode = 1

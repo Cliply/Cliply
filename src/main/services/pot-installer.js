@@ -214,8 +214,8 @@ class PotInstaller {
 
     const potDir = this.getPotDir()
     const parent = path.dirname(potDir)
-    const workDir = path.join(parent, `.pot-download-${POT_VERSION}`)
-    const stagingDir = path.join(parent, `.pot-staging-${POT_VERSION}`)
+    const workDir = path.join(parent, ".pot-download")
+    const stagingDir = path.join(parent, ".pot-staging")
 
     const controller = new AbortController()
     const timeout = setTimeout(() => {
@@ -228,10 +228,11 @@ class PotInstaller {
     }
 
     try {
-      // a previous attempt that died mid-flight leaves both of these behind,
-      // and reusing either would install whatever it managed to write
+      // a previous attempt that died mid-flight leaves temp dirs behind,
+      // including legacy version-suffixed ones (.pot-download-1.3.2, etc.)
       await removeQuietly(workDir)
       await removeQuietly(stagingDir)
+      await cleanupLegacyPotTempDirs(parent)
       await fsp.mkdir(workDir, { recursive: true })
 
       const base = process.env.CLIPLY_POT_BASE_URL || DEFAULT_BASE_URL
@@ -311,6 +312,19 @@ async function hasBothHalves(root) {
   }
 
   return true
+}
+
+async function cleanupLegacyPotTempDirs(parent) {
+  try {
+    const entries = await fsp.readdir(parent)
+    await Promise.all(
+      entries
+        .filter((name) => /^\.pot-(?:download|staging)-/.test(name))
+        .map((name) => removeQuietly(path.join(parent, name)))
+    )
+  } catch {
+    // parent may not exist yet on first run
+  }
 }
 
 function readInstalledVersion(potDir) {

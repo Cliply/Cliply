@@ -192,7 +192,7 @@ async function run({ resources, directory = path.join(repo, "dist"), evidence, l
         record.checks.push("real-service-startup-from-installed-payload")
         if (localMedia) {
           script("smoke-packaged-local-media.js", ["--resources", installedResources, "--isolated-path"])
-          record.checks.push("offline-local-media-ui-and-compatibility-playback")
+          record.checks.push("offline-local-media-ui-and-native-preview")
         }
         script("smoke-download-recovery.js", ["--resources", installedResources, ...(localMedia ? ["--local-media"] : [])])
         record.checks.push("download-recovery")

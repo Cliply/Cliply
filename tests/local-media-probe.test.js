@@ -124,11 +124,17 @@ describe("bounded child lifecycle", () => {
     expect(job.ended).toBe(true)
   })
 
-  test.each([[0, "not json", "PROBE_JSON"], [1, "", "PROBE_FAILED"]])("exit %s, malformed output", async (code, output, expected) => {
+  test.each([
+    [0, "not json", "", "PROBE_JSON"],
+    [1, "", "", "PROBE_FAILED"],
+    [127, "", "", "PROBE_MISSING"],
+    [1, "", "ffprobe: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.38' not found", "PROBE_MISSING"]
+  ])("exit %s, malformed output or missing dynamic runtime", async (code, output, errOut, expected) => {
     const child = fakeProcess()
     const job = startProbe("/probe", "/fixture", { spawnProcess: () => child })
     const result = job.result.catch((error) => error.code)
-    child.stdout.write(output)
+    if (output) child.stdout.write(output)
+    if (errOut) child.stderr.write(errOut)
     child.emit("close", code)
     expect(await result).toBe(expected)
     expect(jest.getTimerCount()).toBe(0)

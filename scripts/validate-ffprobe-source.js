@@ -55,7 +55,14 @@ async function validateSource({ source, evidence, retain }) {
           }
         }
       }
-    } finally { fs.rmSync(scratch, { recursive: true, force: true }) }
+    } finally {
+      fs.rmSync(scratch, {
+        recursive: true,
+        force: true,
+        maxRetries: process.platform === "win32" ? 5 : 0,
+        retryDelay: 100
+      })
+    }
   }
 }
 if (require.main === module) {

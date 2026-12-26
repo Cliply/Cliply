@@ -9,6 +9,14 @@
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 
   /*
+   * macOS hiddenInset titlebar geometry. Zero on Windows, Linux, and macOS
+   * fullscreen so non-macOS layouts stay pixel-identical to native chrome.
+   */
+  --titlebar-height: 0px;
+  --chrome-top: max(1.5rem, calc(var(--titlebar-height) + 0.75rem));
+  --header-top: max(1rem, calc(var(--titlebar-height) + 0.5rem));
+
+  /*
    * the two families tailwind's `font-sans` and `font-mono` are built on
    *
    * both utilities resolve to `var(--font-sans)` / `var(--font-mono)` (see
@@ -136,4 +144,24 @@
   .ease-snappy {
     transition-timing-function: var(--ease-out);
   }
+}
+
+/*
+ * macOS hiddenInset titlebar & window-drag regions.
+ *
+ * Scoped strictly to macOS outside native fullscreen so Windows, Linux, and
+ * fullscreen sessions never inherit inset spacing or drag-region hit testing.
+ * Kept unlayered so Tailwind never purges them and they beat utility cascade.
+ */
+:root[data-platform="darwin"]:not([data-fullscreen="true"]) {
+  --titlebar-height: 38px;
+}
+
+:root[data-platform="darwin"]:not([data-fullscreen="true"]) .app-drag {
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+:root[data-platform="darwin"]:not([data-fullscreen="true"]) .app-no-drag {
+  -webkit-app-region: no-drag;
 }

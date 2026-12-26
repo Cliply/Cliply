@@ -106,10 +106,13 @@ class MediaPreview {
   authorize(details) {
     const headers = Object.fromEntries(Object.entries(details.requestHeaders || {})
       .filter(([key]) => key.toLowerCase() !== PROOF_HEADER))
+    const allowedResource =
+      ["media", "xhr"].includes(details.resourceType) ||
+      (details.resourceType === "image" && this.grant?.mime === "image/gif")
     if (!this.valid(details.url) || !secureHost(this.window) ||
         details.webContentsId !== this.window.webContents.id ||
         !trustedFrame(this.window, details.frame) ||
-        !["media", "xhr"].includes(details.resourceType) || !["GET", "HEAD"].includes(details.method)) return { cancel: true }
+        !allowedResource || !["GET", "HEAD"].includes(details.method)) return { cancel: true }
     return { requestHeaders: { ...headers, [PROOF_HEADER]: this.proof } }
   }
 

@@ -87,6 +87,10 @@ const IPC_CHANNELS = {
   SYSTEM_OPEN_EXTERNAL: "system:open-external",
   SYSTEM_GET_DIAGNOSTICS: "system:get-diagnostics",
 
+  // window chrome state (used on macOS to coordinate hiddenInset with fullscreen)
+  WINDOW_IS_FULLSCREEN: "window:is-fullscreen",
+  WINDOW_FULLSCREEN_CHANGED: "window:fullscreen-changed",
+
   // telemetry the renderer reports, which main gates before anything is sent
   ANALYTICS_TRACK: "analytics:track"
 }

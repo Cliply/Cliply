@@ -23,7 +23,6 @@ import {
   useLocalExport
 } from "@/lib/stores/localExportStore"
 import { formatStoredError, localMediaActions, useLocalMedia } from "@/lib/stores/localMediaStore"
-import { cn } from "@/lib/utils"
 import { ArrowLeft, Film, FolderOpen, Loader2, Upload, X } from "lucide-react"
 import { useEffect, useRef, useState, type DragEvent } from "react"
 import { Link } from "react-router-dom"
@@ -113,8 +112,6 @@ export default function MediaPage() {
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [source, busy, exporting])
 
-  const isMacOS = window.electronAPI?.platform?.isMacOS
-
   const onDragOver = (event: DragEvent<HTMLElement>) => {
     if (isOutboundDragging()) return
     if (!event.dataTransfer?.types?.includes("Files")) return
@@ -159,10 +156,10 @@ export default function MediaPage() {
         </div>
       )}
 
-      {/* Header matching VideoLayout */}
-      <header className="shrink-0 border-b border-slate-200/50 px-4 py-3.5 backdrop-blur-sm lg:px-6 dark:border-slate-700/50">
-        <div className={cn("mx-auto flex max-w-7xl items-center justify-between gap-3", isMacOS && "pl-20")}>
-          <div className="flex min-w-0 items-center gap-2.5">
+      {/* Header matching MediaHeader & macOS hiddenInset WindowTitlebar */}
+      <header className="shrink-0 border-b border-slate-200/50 px-4 pb-3.5 pt-[var(--header-top)] backdrop-blur-sm lg:px-6 lg:pt-[var(--chrome-top)] dark:border-slate-700/50 app-drag">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2.5 app-no-drag">
             <Button variant="ghost" size="icon" asChild className="shrink-0 rounded-xl">
               <Link to="/" aria-label={t("media.back")} title={t("media.back")}>
                 <ArrowLeft className="size-4" aria-hidden="true" />
@@ -188,7 +185,7 @@ export default function MediaPage() {
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2 app-no-drag">
             {source && (
               <Button
                 type="button"

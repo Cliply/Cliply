@@ -53,15 +53,26 @@ test("GET/HEAD/ranges return only the registered file with consistent headers", 
   expect(bad.headers.get("content-range")).toBe("bytes */10")
 })
 
-test("gate accepts only owning trusted top frame, safe methods and media/fetch", async () => {
+test("gate accepts only owning trusted top frame, safe methods and media/fetch (plus image for GIF)", async () => {
   const { url } = await preview.create("source-id")
   expect(preview.authorize(details(url)).requestHeaders[PROOF_HEADER]).toBe(preview.proof)
   for (const changes of [
     { frame: null }, { frame: { url: trustedUrl(false) } }, { webContentsId: 99 },
-    { resourceType: "mainFrame" }, { resourceType: "subFrame" }, { resourceType: "script" }, { method: "POST" }
+    { resourceType: "mainFrame" }, { resourceType: "subFrame" }, { resourceType: "script" },
+    { resourceType: "image" }, { method: "POST" }
   ]) expect(preview.authorize(details(url, changes))).toEqual({ cancel: true })
+
+  // A GIF source explicitly authorizes resourceType === "image" for <img> preview
+  const gifPath = source.selectedPath.replace(/\.wav$/, ".gif")
+  await fs.writeFile(gifPath, "GIF89a1234")
+  source.selectedPath = gifPath
+  source.identity = await identify(gifPath)
+  source.dto = { ...source.dto, sourceId: "gif-id", filename: "clip.gif", formatNames: ["gif"], streams: [{ type: "video", codec: "gif", disposition: {} }] }
+  const gifGrant = await preview.create("gif-id")
+  expect(preview.authorize(details(gifGrant.url, { resourceType: "image" })).requestHeaders[PROOF_HEADER]).toBe(preview.proof)
+
   window.webContents.mainFrame.url = "https://www.youtube.com/embed/video"
-  expect(preview.authorize(details(url))).toEqual({ cancel: true })
+  expect(preview.authorize(details(gifGrant.url, { resourceType: "image" }))).toEqual({ cancel: true })
 })
 
 test("no gate proof means no bytes; forged proof overwritten; malformed/traversal URLs denied", async () => {

@@ -43,7 +43,7 @@ node scripts/fetch-helpers.js --platform <darwin-arm64|win32-x64|linux-x64> --re
 ```
 
 Native source validation builds the pinned source and tests the exact artifact,
-including packaged media operations, compatibility playback, cancellation, normal
+including packaged media operations, native preview, cancellation, normal
 services and concurrent download recovery. Source/runtime/notice hashes and
 unexpected library imports remain strict gates. The Windows helper uses system
 Windows/UCRT DLLs without an MSYS2/compiler DLL installation; Linux uses the

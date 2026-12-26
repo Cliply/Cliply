@@ -1,4 +1,5 @@
 const { spawn } = require("node:child_process")
+const path = require("node:path")
 const { MediaError } = require("./errors")
 const { PROBED_FORMAT_WHITELIST } = require("./media-rules")
 
@@ -34,7 +35,7 @@ function startProbe(executable, sourcePath, {
   const closed = new Promise((resolve) => { resolveClosed = resolve })
   const result = new Promise((resolve, reject) => { resolveResult = resolve; rejectResult = reject })
   const chunks = []
-  let bytes = 0, stderrBytes = 0
+  let bytes = 0, stderrBytes = 0, stderrSample = ""
   const settle = (error, value) => {
     if (settled) return
     settled = true
@@ -57,19 +58,34 @@ function startProbe(executable, sourcePath, {
     clearTimeout(escalation)
     clearTimeout(drainTimer)
     if (failure) settle(failure)
-    else if (code !== 0) settle(new MediaError("PROBE_FAILED"))
-    else {
+    else if (code !== 0) {
+      const missingRuntime =
+        code === 127 ||
+        /GLIBC_|error while loading shared libraries|cannot open shared object file/i.test(stderrSample)
+      settle(new MediaError(missingRuntime ? "PROBE_MISSING" : "PROBE_FAILED"))
+    } else {
       try { settle(null, normalize(JSON.parse(Buffer.concat(chunks).toString("utf8")))) }
       catch (error) { settle(error instanceof MediaError ? error : new MediaError("PROBE_JSON")) }
     }
     resolveClosed()
   }
   try {
+    const cleanEnv = Object.fromEntries(
+      Object.entries(process.env).filter(([key]) => key.toUpperCase() !== "FFREPORT")
+    )
+    if (process.platform === "linux" && cleanEnv.APPIMAGE && cleanEnv.APPDIR && cleanEnv.LD_LIBRARY_PATH) {
+      const appDirPrefix = `${path.resolve(cleanEnv.APPDIR)}${path.sep}`
+      const kept = cleanEnv.LD_LIBRARY_PATH
+        .split(":")
+        .filter((entry) => entry && !path.resolve(entry).startsWith(appDirPrefix))
+      if (kept.length > 0) cleanEnv.LD_LIBRARY_PATH = kept.join(":")
+      else delete cleanEnv.LD_LIBRARY_PATH
+    }
     child = spawnProcess(executable, args, {
       shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
       // Windows environment names are case-insensitive. No spelling of
       // FFREPORT may make this read-only inspection write a report file.
-      env: Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toUpperCase() !== "FFREPORT"))
+      env: cleanEnv
     })
     child.stdout.on("data", (chunk) => {
       if (failure || ended) return
@@ -79,6 +95,7 @@ function startProbe(executable, sourcePath, {
     })
     child.stderr.on("data", (chunk) => {
       stderrBytes += Buffer.byteLength(chunk)
+      if (stderrSample.length < 4096) stderrSample += chunk.toString("utf8", 0, 4096 - stderrSample.length)
       if (stderrBytes > maxStderr) stop("PROBE_LIMIT")
     })
     child.on("error", (error) => {

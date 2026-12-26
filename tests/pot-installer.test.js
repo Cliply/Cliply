@@ -375,4 +375,15 @@ describe("in-place version upgrades", () => {
     expect(result).toEqual({ installed: true, reason: "installed" })
     expect(gate.tryAcquireWrite).not.toHaveBeenCalled()
   })
+
+  test("sweeps orphaned legacy version-suffixed temp directories on install", async () => {
+    fs.mkdirSync(path.join(root, ".pot-download-1.3.2"), { recursive: true })
+    fs.mkdirSync(path.join(root, ".pot-staging-1.3.2"), { recursive: true })
+    const { installer } = createInstaller({ archive: makeZip(PAYLOAD_ENTRIES) })
+
+    const result = await installer.ensureInstalled()
+
+    expect(result).toEqual({ installed: true, reason: "installed" })
+    expect(fs.readdirSync(root)).toEqual(["pot"])
+  })
 })

@@ -2,7 +2,14 @@ const path = require("node:path")
 const fs = require("node:fs")
 const vm = require("node:vm")
 const { pathToFileURL } = require("node:url")
-const { registerLocalMedia, CHANNELS, DRAG_CHANNEL } = require("../src/main/ipc/local-media")
+const zlib = require("node:zlib")
+const {
+  registerLocalMedia,
+  CHANNELS,
+  DRAG_CHANNEL,
+  FALLBACK_DRAG_ICON_DATA_URL,
+  resolveDragIcon
+} = require("../src/main/ipc/local-media")
 const { MediaError } = require("../src/main/services/local-media/errors")
 
 function setup() {
@@ -133,7 +140,7 @@ test("expected failures carry stable codes; unexpected errors cannot leak helper
   expect(JSON.stringify(await calls.get("media:open")(event))).not.toContain("/Users/private")
 })
 
-test("native drag-out validates owning frame and job UUID before calling startDrag", () => {
+test("native drag-out validates owning frame and job UUID before calling startDrag, and fallback PNG decodes cleanly", () => {
   const { listeners, event, service, startDrag, fakeIcon } = setup()
   const jobId = "11111111-1111-4111-8111-111111111111"
   listeners.get(DRAG_CHANNEL)(event, "/arbitrary/path")
@@ -141,6 +148,21 @@ test("native drag-out validates owning frame and job UUID before calling startDr
   listeners.get(DRAG_CHANNEL)(event, jobId)
   expect(service.exports.dragFile).toHaveBeenCalledWith(jobId)
   expect(startDrag).toHaveBeenCalledWith({ file: "/tmp/completed.mp4", icon: fakeIcon })
+
+  // Verify FALLBACK_DRAG_ICON_DATA_URL contains a valid zlib-inflatable 16x16 RGBA PNG
+  const png = Buffer.from(FALLBACK_DRAG_ICON_DATA_URL.replace(/^data:image\/png;base64,/, ""), "base64")
+  expect(png.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a")
+  let offset = 8
+  const idat = []
+  while (offset < png.length) {
+    const length = png.readUInt32BE(offset)
+    const type = png.subarray(offset + 4, offset + 8).toString("ascii")
+    if (type === "IDAT") idat.push(png.subarray(offset + 8, offset + 8 + length))
+    offset += 12 + length
+  }
+  expect(zlib.inflateSync(Buffer.concat(idat)).length).toBe(16 * (1 + 16 * 4))
+  // Empty custom icon is rejected rather than passed to startDrag
+  expect(resolveDragIcon(() => ({ isEmpty: () => true }))).toBeNull()
 })
 
 test("real preload forwards no raw string paths through open or forged openDroppedFile inputs", async () => {
