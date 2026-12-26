@@ -109,9 +109,8 @@
       "gatekeeperAssess": false,
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist",
-      "identity": null,
       "signIgnore": [
-        "binaries/**/*"
+        "binaries/"
       ],
       "extendInfo": {
         "NSMicrophoneUsageDescription": "This app does not use the microphone.",

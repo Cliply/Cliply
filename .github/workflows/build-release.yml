@@ -51,9 +51,22 @@ jobs:
           "$ENGINE" --version
           echo "app_version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
 
-      - run: npx electron-builder --mac --publish never
+      - name: Package macOS app (Developer ID signed & notarized when secrets exist)
         env:
-          CSC_IDENTITY_AUTO_DISCOVERY: false
+          CSC_LINK: ${{ secrets.MACOS_CERT_P12 }}
+          CSC_KEY_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "$CSC_LINK" ] && [ -n "$CSC_KEY_PASSWORD" ]; then
+            echo "Apple Developer ID certificate configured — signing & notarizing macOS release..."
+            export CSC_IDENTITY_AUTO_DISCOVERY=true
+          else
+            echo "::notice::MACOS_CERT_P12 secret not set — building ad-hoc unsigned macOS release."
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+          fi
+          npx electron-builder --mac --publish never
 
       - name: Verify packaged helpers
         run: node scripts/verify-packaged-helpers.js --resources dist/mac-arm64/Cliply.app/Contents/Resources

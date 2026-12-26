@@ -736,6 +736,22 @@ export const updaterApi = {
   },
 
   /**
+   * Read the main-process updater snapshot so mounted/reopened windows recover
+   * any already-available or already-downloaded update immediately.
+   */
+  async getState() {
+    if (!isElectron() || typeof window.electronAPI?.updater?.getState !== "function") {
+      return null
+    }
+    try {
+      const response = await window.electronAPI.updater.getState()
+      return response.success ? (response.data ?? null) : null
+    } catch {
+      return null
+    }
+  },
+
+  /**
    * Force check for security updates (for emergency API key rotation)
    * @returns Promise<boolean> Whether check started successfully
    */

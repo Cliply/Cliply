@@ -255,6 +255,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
     checkForUpdates: () => invoke(IPC_CHANNELS.UPDATE_CHECK),
     downloadUpdate: () => invoke(IPC_CHANNELS.UPDATE_DOWNLOAD),
     installUpdate: () => invoke(IPC_CHANNELS.UPDATE_INSTALL),
+    getState: () => invoke(IPC_CHANNELS.UPDATE_GET_STATE),
     forceSecurityCheck: () => invoke("update:force-security-check"),
 
     onUpdateChecking: (callback) => {
