@@ -562,6 +562,19 @@ describe("the list main pushes and answers with", () => {
      */
     const removed = ipcMain.removeHandler.mock.calls.map(([channel]) => channel)
     expect(removed).toEqual([
+      "media:open",
+      "media:open-dropped",
+      "media:open-download",
+      "media:get-state",
+      "media:close",
+      "media:preview",
+      "media:release-preview",
+      "media:prepare-export",
+      "media:start-export",
+      "media:export",
+      "media:cancel-export",
+      "media:export-state",
+      "media:reveal-output",
       "download:get-list",
       "download:clear-history",
       "download:remove-history",

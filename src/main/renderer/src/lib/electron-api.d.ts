@@ -1,6 +1,14 @@
 // the preload bridge as the renderer sees it
 
 import type { ReportEnvironment } from "@/lib/report"
+import type {
+  LocalExportRequest,
+  LocalExportPlan,
+  LocalExportState,
+  MediaOpenResult,
+  MediaState,
+  MediaPreview
+} from "./local-media-types"
 
 import type {
   ApiError,
@@ -39,6 +47,27 @@ export interface IPCResponse<T> {
 declare global {
   interface Window {
     electronAPI?: {
+      media: {
+        open: () => Promise<IPCResponse<MediaOpenResult>>
+        openDroppedFile: (file: File) => Promise<IPCResponse<MediaOpenResult>>
+        openDownload: (downloadId: string) => Promise<IPCResponse<MediaOpenResult>>
+        preview: (sourceId: string) => Promise<IPCResponse<MediaPreview>>
+        releasePreview: (previewId: string) => Promise<IPCResponse<{ released: boolean }>>
+        getState: () => Promise<IPCResponse<MediaState>>
+        close: () => Promise<IPCResponse<{ closed: boolean }>>
+        prepareExport: (
+          request: LocalExportRequest
+        ) => Promise<IPCResponse<{ cancelled: boolean; plan: LocalExportPlan | null }>>
+        startExport: (planId: string) => Promise<IPCResponse<LocalExportState>>
+        exportNow: (
+          request: LocalExportRequest
+        ) => Promise<IPCResponse<{ cancelled: boolean; snapshot: LocalExportState }>>
+        cancelExport: (jobId: string) => Promise<IPCResponse<LocalExportState>>
+        exportState: () => Promise<IPCResponse<LocalExportState>>
+        revealOutput: (jobId: string) => Promise<IPCResponse<{ revealed: boolean }>>
+        dragOutput: (jobId: string) => void
+        onExportUpdated: (callback: (state: LocalExportState) => void) => () => void
+      }
       video: {
         getInfo: (
           options: { url: string; platform?: string } | string

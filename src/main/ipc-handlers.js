@@ -32,6 +32,11 @@ const { getSimplePlatformOptions, isSimplePlatform } = require("./utils/ytdlp-fo
 const { normalizeInstagramUrl } = require("./utils/instagram-url")
 const { resolveDownloadId } = require("./utils/download-id")
 
+const { LocalMediaService } = require("./services/local-media")
+const { resolveFfprobe } = require("./services/local-media/paths")
+const { MediaError } = require("./services/local-media/errors")
+const { registerLocalMedia } = require("./ipc/local-media")
+
 const { DownloadRunner } = require("./services/download-runner")
 const { DownloadHistory } = require("./services/download-history")
 const { SettingsStore } = require("./services/settings-store")
@@ -179,6 +184,41 @@ class IPCHandlers {
     this.analytics = services.analytics || null
     this.autoUpdater = autoUpdater
     this.mainWindow = null
+    this.localMedia = new LocalMediaService({
+      exportOptions: {
+        storagePath: app.getPath?.("userData") ? path.join(app.getPath("userData"), "local-media") : undefined,
+        resolveFfmpeg: () => this.engine.getFfmpegPath(),
+        selectDestination: async ({ defaultName, defaultDirectory, extension }) => {
+          const suggested = await this.suggestLocalExportPath(defaultDirectory, defaultName)
+          const result = await dialog.showSaveDialog(this.mainWindow, {
+            title: "Save formatted media", defaultPath: suggested,
+            filters: [{ name: extension.toUpperCase(), extensions: [extension] }],
+            properties: ["createDirectory", "showOverwriteConfirmation"]
+          })
+          return result.canceled ? null : result.filePath
+        },
+        revealOutput: (file) => require("electron").shell.showItemInFolder(file),
+        onUpdate: (snapshot) => {
+          const { trustedFrame } = require("./services/local-media/preview")
+          if (trustedFrame(this.mainWindow, this.mainWindow?.webContents.mainFrame)) this.mainWindow.webContents.send("media:export-updated", snapshot)
+        }
+      },
+      resolveProbe: () => resolveFfprobe({
+        isPackaged: app.isPackaged,
+        developmentPath: process.env.NODE_ENV === "development" ? process.env.CLIPLY_DEV_FFPROBE : undefined
+      }),
+      resolveDownloadFile: (downloadId) => this.resolveCompletedDownloadPath(downloadId),
+      selectFile: async () => {
+        const result = await dialog.showOpenDialog(this.mainWindow, {
+          title: "Open local video or audio", properties: ["openFile"],
+          filters: [{
+            name: "Media",
+            extensions: ["mp4", "mov", "mkv", "webm", "avi", "ts", "mts", "m2ts", "mpg", "mpeg", "gif", "wav", "mp3", "aac", "m4a", "flac", "ogg", "opus"]
+          }]
+        })
+        return result.canceled ? null : result.filePaths[0]
+      }
+    })
 
     // audit logging
     this.auditLog = []
@@ -863,10 +903,18 @@ class IPCHandlers {
   // set main window reference
   setMainWindow(mainWindow) {
     this.mainWindow = mainWindow
+    this.localMedia.preview.attach(mainWindow)
   }
 
   // register all ipc handlers
   registerHandlers() {
+    this.removeLocalMediaHandlers = registerLocalMedia({
+      ipcMain,
+      service: this.localMedia,
+      getWindow: () => this.mainWindow,
+      getDragIcon: () => this.getLocalExportDragIcon(),
+      isDevelopment: process.env.NODE_ENV === "development"
+    })
     // video operations
     ipcMain.handle(
       IPC_CHANNELS.VIDEO_GET_INFO,
@@ -2184,11 +2232,15 @@ class IPCHandlers {
     try {
       this.validateRequest(data, ["url"])
       const { url } = data
+      const parsed = new URL(url)
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+        return this.createError("Unsupported external URL scheme")
+      }
 
       const { shell } = require("electron")
-      await shell.openExternal(url)
+      await shell.openExternal(parsed.href)
 
-      return this.createSuccess({ opened: true, url })
+      return this.createSuccess({ opened: true, url: parsed.href })
     } catch (error) {
       console.error("Open external URL failed:", error.message)
       return this.createError("Failed to open external URL")
@@ -2305,6 +2357,64 @@ class IPCHandlers {
       console.error("Show in folder failed:", error.message)
       return this.createError("Failed to show that file")
     }
+  }
+
+  async suggestLocalExportPath(defaultDirectory, defaultName) {
+    if (!defaultDirectory) return defaultName
+    const parsed = path.parse(defaultName)
+    for (let attempt = 1; attempt <= 50; attempt += 1) {
+      const candidateName = attempt === 1 ? defaultName : `${parsed.name}-${attempt}${parsed.ext}`
+      const fullPath = path.join(defaultDirectory, candidateName)
+      try {
+        await fs.promises.lstat(fullPath)
+      } catch (error) {
+        if (error && error.code === "ENOENT") return fullPath
+        return defaultName
+      }
+    }
+    return path.join(defaultDirectory, defaultName)
+  }
+
+  async resolveCompletedDownloadPath(downloadId) {
+    await this.history?.ready
+    const row = this.history?.list?.().find((entry) => entry && entry.download_id === downloadId)
+    if (!row || row.status !== "completed" || row.kind === "playlist" || typeof row.file_path !== "string") {
+      throw new MediaError("DOWNLOAD_FILE_MISSING")
+    }
+    const target = path.resolve(row.file_path)
+    const root = path.resolve(await this.settings.ensureDownloadPath())
+    const inside = path.relative(root, target)
+    if (!inside || inside.startsWith("..") || path.isAbsolute(inside) || (await pathEscapes(root, inside))) {
+      throw new MediaError("DOWNLOAD_FILE_MISSING")
+    }
+    try {
+      await fs.promises.access(target)
+    } catch {
+      throw new MediaError("DOWNLOAD_FILE_MISSING")
+    }
+    return target
+  }
+
+  getLocalExportDragIcon() {
+    if (this._dragIcon) return this._dragIcon
+    try {
+      const { nativeImage } = require("electron")
+      // Chromium nativeImage.createFromPath decodes PNG/JPEG (not .ico), so
+      // always resolve PNG icons across Windows, macOS, and Linux.
+      const assetsDir = app.isPackaged
+        ? path.join(process.resourcesPath, "assets")
+        : path.join(__dirname, "..", "..", "assets")
+      for (const name of ["icon-48x48.png", "icon.png", "icon-16x16.png"]) {
+        const img = nativeImage.createFromPath(path.join(assetsDir, name))
+        if (!img.isEmpty()) {
+          this._dragIcon = img.resize({ width: 48, height: 48 })
+          return this._dragIcon
+        }
+      }
+    } catch {
+      /* fallback handled by registerLocalMedia */
+    }
+    return null
   }
 
   /**
@@ -2429,6 +2539,16 @@ class IPCHandlers {
 
   // handle install update
   async handleInstallUpdate(_event) {
+    if (!this.installUpdatePromise) {
+      this.installUpdatePromise = this.installAfterMediaDrain()
+      const result = await this.installUpdatePromise
+      if (!result.success) this.installUpdatePromise = null
+      return result
+    }
+    return this.installUpdatePromise
+  }
+
+  async installAfterMediaDrain() {
     try {
       if (!this.autoUpdater) {
         return this.createError(
@@ -2436,6 +2556,9 @@ class IPCHandlers {
           "Updates are only available in production builds"
         )
       }
+
+      // Both inspection and local writers must drain before installer handoff.
+      await this.localMedia.shutdown()
 
       // set a flag to indicate we're updating
       global.isUpdating = true
@@ -2512,6 +2635,8 @@ class IPCHandlers {
 
   // cleanup ipc handlers
   cleanup() {
+    this.removeLocalMediaHandlers?.()
+
     // stop any process still running
     this.runner.cancelAll()
 

@@ -28,7 +28,9 @@ import {
   type VideoDownloadRequest,
   type VideoInfoResponse
 } from "./api-types"
+import { localizeCode } from "./i18n"
 import type { IPCResponse } from "./electron-api"
+import type { LocalExportRequest, LocalExportState } from "./local-media-types"
 
 // the types and the pure helpers used to live here, so they are re-exported
 // under this name: every importer of this module still reads them here
@@ -126,6 +128,66 @@ const listSnapshot = (
   lifetimeCompleted: data?.lifetimeCompleted ?? 0,
   rows: data?.rows ?? []
 })
+
+const mediaError: ErrorFactory = (message, error) =>
+  Object.assign(
+    new Error(localizeCode(error?.code ? `LOCAL_${error.code}` : undefined, message)),
+    { code: error?.code, rawMessage: message }
+  )
+
+// Local inspection is separate from download state, history and telemetry.
+export const mediaApi = {
+  async open() {
+    return unwrap(await getElectronAPI().media.open(), "Could not inspect the local file", { makeError: mediaError })
+  },
+  async openDroppedFile(file: File) {
+    return unwrap(await getElectronAPI().media.openDroppedFile(file), "Could not inspect the dropped file", { makeError: mediaError })
+  },
+  async openDownload(downloadId: string) {
+    return unwrap(await getElectronAPI().media.openDownload(downloadId), "Could not open downloaded file", { makeError: mediaError })
+  },
+  async getState() {
+    if (!isElectron()) return { source: null, busy: false }
+    return unwrap(await getElectronAPI().media.getState(), "Could not read local media state", { makeError: mediaError })
+  },
+  async close() {
+    return unwrap(await getElectronAPI().media.close(), "Could not close the local file", { makeError: mediaError })
+  },
+  async preview(sourceId: string) {
+    return unwrap(await getElectronAPI().media.preview(sourceId), "Native preview is unavailable", { makeError: mediaError })
+  },
+  async releasePreview(previewId: string) {
+    return unwrap(await getElectronAPI().media.releasePreview(previewId), "Could not release preview", { makeError: mediaError })
+  },
+  async prepareExport(request: LocalExportRequest) {
+    return unwrap(await getElectronAPI().media.prepareExport(request), "Could not prepare local export", { makeError: mediaError })
+  },
+  async startExport(planId: string) {
+    return unwrap(await getElectronAPI().media.startExport(planId), "Could not start local export", { makeError: mediaError })
+  },
+  async exportNow(request: LocalExportRequest) {
+    return unwrap(await getElectronAPI().media.exportNow(request), "Could not export local file", { makeError: mediaError })
+  },
+  async cancelExport(jobId: string) {
+    return unwrap(await getElectronAPI().media.cancelExport(jobId), "Could not cancel local export", { makeError: mediaError })
+  },
+  async exportState() {
+    if (!isElectron()) {
+      return { revision: 0, preparing: false, plan: null, job: null, recoveryError: null }
+    }
+    return unwrap(await getElectronAPI().media.exportState(), "Could not read local export status", { makeError: mediaError })
+  },
+  async revealOutput(jobId: string) {
+    return unwrap(await getElectronAPI().media.revealOutput(jobId), "Could not reveal local output", { makeError: mediaError })
+  },
+  dragOutput(jobId: string) {
+    getElectronAPI().media.dragOutput(jobId)
+  },
+  onExportUpdated(callback: (state: LocalExportState) => void) {
+    if (!isElectron()) return () => {}
+    return getElectronAPI().media.onExportUpdated(callback)
+  }
+}
 
 // Video API functions
 export const videoApi = {
@@ -354,6 +416,7 @@ export const downloadApi = {
    * @returns Promise<DownloadListSnapshot>
    */
   async getList(): Promise<DownloadListSnapshot> {
+    if (!isElectron()) return listSnapshot(undefined)
     const electronAPI = getElectronAPI()
     const response = await electronAPI.download.getList()
 
@@ -410,6 +473,7 @@ export const downloadApi = {
    * @returns Cleanup function
    */
   onList(callback: (snapshot: DownloadListSnapshot) => void): () => void {
+    if (!isElectron()) return () => {}
     const electronAPI = getElectronAPI()
     return electronAPI.download.onList(callback)
   },
@@ -420,6 +484,7 @@ export const downloadApi = {
    * @returns Cleanup function
    */
   onProgress(callback: (data: DownloadProgress) => void): () => void {
+    if (!isElectron()) return () => {}
     const electronAPI = getElectronAPI()
     return electronAPI.download.onProgress(callback)
   }

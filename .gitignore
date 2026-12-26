@@ -31,10 +31,13 @@ Thumbs.db
 *.pkg
 *.msi
 
-# FFmpeg and deno binaries (keep .gitkeep and README.md)
+# FFmpeg, FFprobe, and deno binaries (keep .gitkeep and README.md)
 binaries/linux/ffmpeg
+binaries/linux/ffprobe
 binaries/macos/ffmpeg
+binaries/macos/ffprobe
 binaries/windows/ffmpeg.exe
+binaries/windows/ffprobe.exe
 binaries/deno/linux/deno
 binaries/deno/macos/deno
 binaries/deno/windows/deno.exe

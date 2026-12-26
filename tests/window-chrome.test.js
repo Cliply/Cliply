@@ -49,15 +49,31 @@ function makeFakeWindow() {
   win.show = jest.fn()
   win.isDestroyed = jest.fn(() => false)
   win.isFullScreen = jest.fn(() => false)
-  win.webContents = {
+  const webContents = new EventEmitter()
+  Object.assign(webContents, {
+    id: 1,
     send: jest.fn(),
     openDevTools: jest.fn(),
+    setWindowOpenHandler: jest.fn(),
+    getLastWebPreferences: () => ({
+      webSecurity: true,
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      allowRunningInsecureContent: false
+    }),
     session: {
+      protocol: {
+        handle: jest.fn(),
+        unhandle: jest.fn()
+      },
       webRequest: {
         onBeforeSendHeaders: jest.fn()
       }
     }
-  }
+  })
+  jest.spyOn(webContents, "on")
+  win.webContents = webContents
   return win
 }
 
@@ -143,6 +159,46 @@ describe("macOS hiddenInset window chrome", () => {
     fakeWin.emit("enter-full-screen")
 
     expect(fakeWin.webContents.send).not.toHaveBeenCalled()
+  })
+
+  test("hands off YouTube embed 'Watch on YouTube' popups to system browser while denying Electron windows", () => {
+    const { shell, app } = require("electron")
+    const { getAppIcon } = require("../src/main/window")
+    const fakeWin = makeFakeWindow()
+    mockBrowserWindow.mockImplementation(() => fakeWin)
+    createWindow(makeFakeApp())
+
+    const handler = fakeWin.webContents.setWindowOpenHandler.mock.calls[0][0]
+    expect(
+      handler({
+        url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        frame: { url: "https://www.youtube.com/embed/dQw4w9WgXcQ" }
+      })
+    ).toEqual({ action: "deny" })
+    expect(shell.openExternal).toHaveBeenCalledWith("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+
+    shell.openExternal.mockClear()
+    expect(
+      handler({
+        url: "file:///etc/passwd",
+        frame: { url: "https://www.youtube.com/embed/dQw4w9WgXcQ" }
+      })
+    ).toEqual({ action: "deny" })
+    expect(shell.openExternal).not.toHaveBeenCalled()
+
+    // Packaged getAppIcon resolves under process.resourcesPath/assets on all OSes
+    const prevPackaged = app.isPackaged
+    const prevResources = process.resourcesPath
+    try {
+      app.isPackaged = true
+      process.resourcesPath = "/opt/cliply/resources"
+      setPlatform("win32")
+      expect(getAppIcon()).toContain("icon.ico")
+      expect(getAppIcon()).toContain("resources")
+    } finally {
+      app.isPackaged = prevPackaged
+      process.resourcesPath = prevResources
+    }
   })
 })
 

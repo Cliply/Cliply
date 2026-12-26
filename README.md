@@ -46,6 +46,17 @@ it speaks english and russian based on your system language, updates itself, and
 
 got an idea or found something broken? [open an issue](https://github.com/Cliply/Cliply/issues).
 
+### local media formatter
+
+cliply includes a fast, local-only video and audio formatter alongside the downloader:
+drop any local media file (or open one from disk), trim a clip directly on the preview scrubber, convert into universal formats (`MP4 H.264`, `HEVC hvc1`, `AV1`, `WebM VP9`, `Apple ProRes 422 MOV`, `MKV`), compress to fit target file sizes (`10 MB` Discord, `25 MB` email/Slack, `50 MB`), extract or convert audio (`MP3`, `M4A`, `WAV`, `FLAC`, `Opus`), or generate crisp 256-color palette GIFs.
+
+when the source streams already match the target container, cliply performs an instant stream copy without re-encoding; when transcoding is needed, it probes and uses native GPU hardware encoders (`VideoToolbox`, `NVENC`, `QSV`, `AMF`, `VAAPI`) with automatic CPU fallback. originals stay untouched and exports publish atomically to new files with native drag-out support.
+
+release builds bundle the verified ffprobe executable for the target platform.
+see the [local media architecture](docs/architecture.md#local-media-formatter)
+and [ffprobe build and source records](third-party/ffprobe/README.md).
+
 ### get it
 
 grab it from [releases](https://github.com/Cliply/Cliply/releases/latest), or [cliply.space](https://cliply.space/downloads) if you'd rather just click a button. windows gets an `.exe` installer, macos a `.dmg` for apple silicon. intel macs aren't currently supported. linux x64 packaging is prepared for the next release: an AppImage and a `.deb` for ubuntu/debian systems. linux downloads become available when those files appear on the release page.

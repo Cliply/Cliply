@@ -6,6 +6,8 @@
 
 const { app, BrowserWindow, dialog } = require("electron")
 const path = require("path")
+const { pathToFileURL } = require("node:url")
+const { trustedUrl } = require("./services/local-media/preview")
 const { IPC_CHANNELS } = require("./utils/constants")
 const isDev = process.env.NODE_ENV === "development"
 
@@ -21,7 +23,7 @@ const EMBED_REFERER = "https://cliply.space/"
 /**
  * give youtube's embed player a referer to read
  *
- * the packaged app is served with loadFile(), so the renderer runs under
+ * the packaged app is served from a local file URL, so the renderer runs under
  * file:// - and chromium sends no Referer at all from a file:// page. the
  * embed player decides playability from that header server-side: without it
  * the response carries an errorScreen instead of a video, which is what the
@@ -33,8 +35,12 @@ const EMBED_REFERER = "https://cliply.space/"
  */
 function giveYouTubeEmbedsAReferer(cliplyApp) {
   cliplyApp.mainWindow.webContents.session.webRequest.onBeforeSendHeaders(
-    { urls: ["https://www.youtube.com/embed/*"] },
+    { urls: ["https://www.youtube.com/embed/*", "cliply-media://*/*"] },
     (details, callback) => {
+      if (details.url?.startsWith("cliply-media:")) {
+        callback(cliplyApp.ipcHandlers?.localMedia?.preview.authorize(details) || { cancel: true })
+        return
+      }
       callback({
         requestHeaders: {
           ...details.requestHeaders,
@@ -58,10 +64,10 @@ function createWindow(cliplyApp) {
       nodeIntegration: false,
       contextIsolation: true,
       enableRemoteModule: false,
-      webSecurity: false, // for youtube iframe compatibility
-      allowRunningInsecureContent: true,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
       preload: path.join(__dirname, "..", "preload", "preload.js"),
-      sandbox: false,
+      sandbox: true,
       experimentalFeatures: false,
       enableBlinkFeatures: "",
       disableBlinkFeatures: "Auxclick"
@@ -75,6 +81,33 @@ function createWindow(cliplyApp) {
   cliplyApp.mainWindow = win
 
   cliplyApp.giveYouTubeEmbedsAReferer()
+  // Remote embeds never navigate the application host or open privileged windows.
+  // Clicking "Watch on YouTube" inside the YouTube embed iframe hands off only
+  // verified https YouTube watch URLs to the system browser.
+  cliplyApp.mainWindow.webContents.setWindowOpenHandler?.((details) => {
+    const embedOrigin = details?.frame?.url || details?.referrer?.url || ""
+    if (embedOrigin.startsWith("https://www.youtube.com/embed/")) {
+      try {
+        const parsed = new URL(details.url)
+        if (
+          parsed.protocol === "https:" &&
+          ["www.youtube.com", "youtube.com", "m.youtube.com", "youtu.be"].includes(parsed.hostname)
+        ) {
+          const { shell } = require("electron")
+          Promise.resolve(shell.openExternal(parsed.href)).catch(() => {})
+        }
+      } catch { /* ignore malformed popup URL */ }
+    }
+    return { action: "deny" }
+  })
+  cliplyApp.mainWindow.webContents.on?.("will-navigate", (event, url) => {
+    try {
+      const target = new URL(url)
+      target.hash = ""
+      if (target.href === trustedUrl(isDev)) return
+    } catch { /* refuse malformed navigation too */ }
+    event.preventDefault()
+  })
 
   // notify the renderer when native fullscreen changes so macOS can collapse
   // its hiddenInset titlebar clearance when traffic lights hide
@@ -93,24 +126,26 @@ function createWindow(cliplyApp) {
   // window event handlers
   cliplyApp.mainWindow.on("closed", cliplyApp.onWindowClosed)
 
-  cliplyApp.mainWindow.on("close", (_event) => {
+  cliplyApp.mainWindow.on("close", (event) => {
     // allow close during update
     if (global.isUpdating) {
       return
     }
 
-    // quit the app when close button is clicked (consistent behavior)
-    if (!cliplyApp.isQuitting) {
-      cliplyApp.isQuitting = true
-      app.quit()
-    }
+    // Keep the window alive while before-quit drains helpers. That drain may
+    // refuse the quit, so it alone owns the isQuitting transition. Once it
+    // finishes, the reissued quit must be allowed to close the window.
+    if (cliplyApp.hasShutDown) return
+    event.preventDefault()
+    app.quit()
   })
 
   // show window when ready
   cliplyApp.mainWindow.once("ready-to-show", () => {
     cliplyApp.mainWindow.show()
+    cliplyApp.mainWindow.focus?.()
 
-    if (isDev) {
+    if (isDev && process.env.CLIPLY_OPEN_DEVTOOLS === "1") {
       cliplyApp.mainWindow.webContents.openDevTools()
     }
   })
@@ -128,7 +163,7 @@ function createWindow(cliplyApp) {
 function loadApplication(cliplyApp) {
   if (isDev) {
     // development: load from vite dev server
-    const startUrl = "http://localhost:5173"
+    const startUrl = trustedUrl(true)
     cliplyApp.mainWindow.loadURL(startUrl)
   } else {
     // production: load from packaged files
@@ -140,7 +175,10 @@ function loadApplication(cliplyApp) {
     )
 
     try {
-      cliplyApp.mainWindow.loadFile(rendererPath).catch((error) => {
+      // Use the exact URL accepted by IPC/navigation. Electron's loadFile uses
+      // legacy URL formatting, which leaves '~' unescaped (e.g. RUNNER~1), unlike
+      // pathToFileURL. Keep strict authorization; canonicalize the load instead.
+      cliplyApp.mainWindow.loadURL(trustedUrl(false)).catch((error) => {
         console.error(`Failed to load renderer: ${error.message}`)
 
         // fallback path
@@ -155,7 +193,7 @@ function loadApplication(cliplyApp) {
         )
 
         return cliplyApp.mainWindow
-          .loadFile(fallbackPath)
+          .loadURL(pathToFileURL(fallbackPath).href)
           .catch((fallbackError) => {
             console.error(`Fallback also failed: ${fallbackError.message}`)
 
@@ -185,7 +223,7 @@ function onWindowClosed(cliplyApp) {
 // get app icon path
 function getAppIcon() {
   const iconName = process.platform === "win32" ? "icon.ico" : "icon.png"
-  if (app.isPackaged && process.platform === "linux") {
+  if (app.isPackaged) {
     return path.join(process.resourcesPath, "assets", iconName)
   }
   return path.join(__dirname, "..", "..", "assets", iconName)

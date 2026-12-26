@@ -1,3 +1,4 @@
+import { LocalFileEntry } from "@/components/media/LocalFileEntry"
 import { DownloadsToggle } from "@/components/downloads/DownloadsToggle"
 import { LocaleToggle } from "@/components/ui/locale-toggle"
 import { MenuVertical } from "@/components/ui/menu-vertical"
@@ -5,8 +6,13 @@ import { ModeToggle } from "@/components/ui/mode-toggle"
 import { systemApi, updaterApi } from "@/lib/api"
 import { DISCORD_INVITE_URL } from "@/lib/community"
 import { cookieActions } from "@/lib/stores/cookieStore"
+import { exportActive, isOutboundDragging, useLocalExport } from "@/lib/stores/localExportStore"
+import { localMediaActions, useLocalMedia } from "@/lib/stores/localMediaStore"
 import { useT } from "@/lib/i18n"
 import { motion } from "framer-motion"
+import { Upload } from "lucide-react"
+import { useState, type DragEvent } from "react"
+import { useNavigate } from "react-router-dom"
 import { toast } from "sonner"
 import { useAppStore } from "@/lib/stores/store"
 import { SearchCard } from "./SearchCard"
@@ -14,6 +20,33 @@ import { SearchCard } from "./SearchCard"
 export function HeroSection() {
   const { selectedPlatform } = useAppStore()
   const t = useT()
+  const navigate = useNavigate()
+  const mediaBusy = useLocalMedia((s) => s.busy)
+  const mediaExporting = useLocalExport((s) => exportActive(s.snapshot) || s.pending)
+  const [heroDragActive, setHeroDragActive] = useState(false)
+
+  const handleHeroDragOver = (event: DragEvent<HTMLElement>) => {
+    if (isOutboundDragging()) return
+    if (!event.dataTransfer?.types?.includes("Files")) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = mediaBusy || mediaExporting ? "none" : "copy"
+    if (!mediaBusy && !mediaExporting) setHeroDragActive(true)
+  }
+
+  const handleHeroDragLeave = (event: DragEvent<HTMLElement>) => {
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
+    setHeroDragActive(false)
+  }
+
+  const handleHeroDrop = async (event: DragEvent<HTMLElement>) => {
+    if (isOutboundDragging()) return
+    event.preventDefault()
+    setHeroDragActive(false)
+    if (mediaBusy || mediaExporting) return
+    const file = event.dataTransfer?.files?.[0]
+    if (!file) return
+    if (await localMediaActions.openDroppedFile(file)) navigate("/media")
+  }
   const handleCheckForUpdates = async () => {
     try {
       await updaterApi.checkForUpdates()
@@ -29,7 +62,20 @@ export function HeroSection() {
   }
 
   return (
-    <section className="relative min-h-screen w-full overflow-hidden">
+    <section
+      onDragOver={handleHeroDragOver}
+      onDragLeave={handleHeroDragLeave}
+      onDrop={(event) => void handleHeroDrop(event)}
+      className="relative min-h-screen w-full overflow-hidden"
+    >
+      {heroDragActive && (
+        <div className="pointer-events-none fixed inset-3 z-50 flex items-center justify-center rounded-3xl border-2 border-dashed border-cyan-500 bg-cyan-500/10 backdrop-blur-sm">
+          <div className="flex items-center gap-2.5 rounded-2xl border border-cyan-500/40 bg-white/95 px-5 py-3 font-mono text-sm font-medium text-cyan-800 shadow-2xl dark:bg-slate-900/95 dark:text-cyan-200">
+            <Upload className="size-4 text-cyan-500" aria-hidden="true" />
+            <span>{t("media.dropOverlay")}</span>
+          </div>
+        </div>
+      )}
       {/* Menu - top left for wider phones, tablets, desktop */}
       <div className="absolute top-[var(--chrome-top)] left-2 z-20 hidden sm:block">
         <MenuVertical
@@ -171,6 +217,7 @@ export function HeroSection() {
             transition={{ duration: 0.8, delay: 0.5, ease: "easeOut" }}
           >
             <SearchCard platform={selectedPlatform} />
+            <LocalFileEntry />
             <p className="mt-5 px-4 text-center font-mono text-xs leading-relaxed text-slate-500 dark:text-slate-400">
               {t("community.homePrompt")}{" "}
               <a
@@ -219,6 +266,7 @@ export function HeroSection() {
             {t("hero.footerUseful")}{" "}
             <a
               href="https://buymeacoffee.com/itssdevk"
+              onClick={(event) => { event.preventDefault(); void systemApi.openExternal("https://buymeacoffee.com/itssdevk") }}
               target="_blank"
               rel="noopener noreferrer"
               className="text-slate-500 underline underline-offset-4 transition-colors duration-200 hover:text-cyan-500 dark:text-slate-400 dark:hover:text-cyan-400"

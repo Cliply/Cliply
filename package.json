@@ -122,7 +122,8 @@
           "from": "binaries/macos/",
           "to": "binaries/",
           "filter": [
-            "ffmpeg"
+            "ffmpeg",
+            "ffprobe"
           ]
         },
         {
@@ -174,7 +175,8 @@
           "from": "binaries/windows/",
           "to": "binaries/",
           "filter": [
-            "ffmpeg.exe"
+            "ffmpeg.exe",
+            "ffprobe.exe"
           ]
         },
         {
@@ -189,6 +191,16 @@
           "to": "binaries/ytdlp/",
           "filter": [
             "**/*"
+          ]
+        },
+        {
+          "from": "assets/",
+          "to": "assets/",
+          "filter": [
+            "icon.ico",
+            "icon.png",
+            "icon-48x48.png",
+            "icon-16x16.png"
           ]
         }
       ]
@@ -215,7 +227,8 @@
           "from": "binaries/linux/",
           "to": "binaries/",
           "filter": [
-            "ffmpeg"
+            "ffmpeg",
+            "ffprobe"
           ]
         },
         {
@@ -233,8 +246,13 @@
           ]
         },
         {
-          "from": "assets/icon.png",
-          "to": "assets/icon.png"
+          "from": "assets/",
+          "to": "assets/",
+          "filter": [
+            "icon.png",
+            "icon-48x48.png",
+            "icon-16x16.png"
+          ]
         }
       ]
     },
@@ -278,6 +296,7 @@
     "deb": {
       "artifactName": "Cliply-${version}-${arch}.${ext}",
       "depends": [
+        "libc6 (>= 2.38)",
         "libgtk-3-0 | libgtk-3-0t64",
         "libnotify4",
         "libnss3",

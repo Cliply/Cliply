@@ -43,6 +43,10 @@ seeds a runnable engine into writable user data. IPC handlers then own the runne
 and expose the request boundary. A delayed engine check gives the first download
 a head start. Production app updates use electron-updater separately.
 
+Cookie construction and application startup share the same in-flight
+initialization promise. This prevents simultaneous startup calls from replacing
+the same temporary cookie jar; a later explicit refresh still runs normally.
+
 For a download, IPC maps the request and reserves a runner entry. The runner owns
 admission and concurrency; the configured cap is in `APP_CONFIG` in
 [`constants.js`](../src/main/utils/constants.js). Queued entries remain cancellable.
@@ -129,6 +133,159 @@ Existing telemetry records the
 Instagram platform and `best_available` quality, never captions, usernames or URLs.
 The managed stable-channel engine updater remains responsible for extractor fixes.
 
+## Local-file inspection, preview and formatting tools
+
+[`local-media.js`](../src/main/services/local-media.js) owns one in-memory source
+and at most one inspection, separately from download history, slots and the
+yt-dlp update gate. The home entry opens the `/media` workspace after a successful
+native selection or verified file drop. The separate session-only store retains source/position across
+routes; global download subscriptions and the panel remain mounted. No startup
+scan, saved project or new analytics is introduced. One local export has its
+own reservation and status; it does not use downloader queue admission.
+
+The narrow [`media` IPC handlers](../src/main/ipc/local-media.js), preload and
+renderer `mediaApi` expose these calls:
+
+| Call | Successful data |
+| --- | --- |
+| `media:open` | `{ cancelled, source }`; main selects one file through a native dialog. Cancel leaves the existing source open. |
+| `media:open-dropped` | `{ cancelled, source }`; preload resolves a genuine Chromium drag-and-drop `File` via `webUtils.getPathForFile`. |
+| `media:open-download(downloadId)` | `{ cancelled, source }`; main resolves a completed non-playlist download strictly contained inside the configured download folder. |
+| `media:get-state` | `{ source, busy }`; rechecks source identity before returning metadata. |
+| `media:close` | `{ closed: true }`; revokes the source and cancels/drains a running probe or export. A pending dialog's eventual result is discarded. |
+| `media:preview(sourceId)` | `{ sourceId, previewId, url, mime, expiresAt }`; one temporary access grant for the currently registered source. |
+| `media:release-preview(previewId)` | `{ released: true }`; revokes that grant without closing the inspected source. |
+| `media:prepare-export(request)` | `{ cancelled, plan }`; main validates the operation, checks FFmpeg availability, derives the output format, and owns the native save dialog. |
+| `media:start-export(planId)` | Export snapshot with a unique job already reserved; plans expire after ten minutes. |
+| `media:export(request)` | `{ cancelled, snapshot }`; one-step prepare + start for immediate exports. |
+| `media:cancel-export(jobId)` | Export snapshot; repeat cancellation is harmless. |
+| `media:export-state` | Revision, preparing flag, plan, job and cleanup error. |
+| `media:reveal-output(jobId)` | `{ revealed: true }`; main revalidates its completed path and inode identity before revealing it. |
+| `media:drag-output(jobId)` | One-way IPC starting a native OS file drag (`webContents.startDrag`) after synchronous `lstat` + `dev:ino` verification. |
+
+Requests are validated by [`format-plan.js`](../src/main/services/local-media/format-plan.js)
+for `convert`, `compress`, `audio` / `extractAudio`, and `gif` operations.
+Export requests never accept arbitrary flags, destination paths or executable names;
+trim ranges are validated against source duration before destination selection.
+
+`media:export-updated` sends the same revisioned snapshot only to the trusted
+application main frame. Renderer subscriptions live outside the route. Requests
+never accept destination paths, executable names or FFmpeg arguments.
+
+Only the application window's main frame at its expected local URL is accepted;
+renderer-supplied paths/options are refused. The shared host now requires
+`webSecurity:true`, `sandbox:true`, `contextIsolation:true`, `nodeIntegration:false`
+and `allowRunningInsecureContent:false`. Top-level external navigation and new
+Electron windows are denied; app website links use the existing external-browser
+bridge. The scoped YouTube embed referer is preserved in the same session hook.
+The window loads the same canonical `pathToFileURL` URL used for authorization,
+including encoded Windows short-name tildes and literal percent signs. Electron's
+legacy `loadFile` formatting can differ. Authorization remains an exact URL
+comparison after removing only the route fragment; queries and foreign frames,
+windows, file paths and remote origins are still rejected. The existing fallback
+load also uses `pathToFileURL` and does not expand the trusted URL set.
+
+[`preview.js`](../src/main/services/local-media/preview.js) registers the
+`cliply-media` scheme before app readiness and its handler only in the owner's
+session. Its exact URL contains a random 256-bit token, never a path. Tokens last
+30 minutes and are revoked on replacement, close, expiry, full navigation,
+renderer loss or shutdown. Route cleanup releases the token and stops/unloads
+the native element; returning requests new access and restores position.
+Unloading the element during expiry/retry must not overwrite that position with
+the browser's reset-to-zero time event.
+
+Before sending headers, main checks the owner WebContents, exact trusted top
+frame URL, GET/HEAD method and media/fetch request type, then injects a private
+proof header. The protocol fails closed without that proof; caller headers are
+overwritten. A leaked URL alone cannot authorize foreign frames/windows/sessions.
+The one header hook also preserves the YouTube referer; do not replace it with
+another listener. CSP permits the custom scheme for media/fetch without a CSP
+bypass privilege. Responses are uncached and stream only the main-owned file;
+single prefix/open/suffix byte ranges and HEAD are supported, malformed or multiple
+ranges return 416, and at most four streams remain live. Identity is rechecked
+before opening and on the opened descriptor to catch replacement during open.
+Revocation destroys active streams. A local process can still modify bytes during
+an already-open read: this is a bounded stat detector, not an immutable snapshot.
+
+The workspace rechecks source identity on focus without background polling.
+Native controls report loading/play/seek/end/error, support audio-only media,
+loop within the active scrubber trim range, and distinguish decoder failure
+from successful inspection. Export capability remains independent of browser
+preview support.
+
+The version-1 [DTO](../src/main/renderer/src/lib/local-media-types.ts) contains an
+opaque source ID, filename/size, nullable duration/start/bitRate, format-family
+labels, actual stream indexes, bounded stream details, chapter count and bounded
+chapter metadata. It carries separate probe, native-preview, convert, compress,
+audio and GIF capabilities.
+
+Canonical path plus device/inode/size/nanosecond mtime stay in main (`ctime` is
+intentionally excluded because macOS Finder/LaunchServices extended-attribute
+updates bump `ctime` without changing file content). They
+are checked before/after probing and on state access, and changes revoke the
+registration. This is a stat change detector, not a cryptographic identity or a
+defence against a hostile local process racing file replacement. Devices,
+directories, relative paths, URLs and UNC inputs are refused. Mounted network
+filesystems that present ordinary local paths are not identified by this check.
+
+The [probe runner](../src/main/services/local-media/probe.js) uses shell-free
+argv, file-only protocols, a small self-contained demuxer allow-list and disabled
+MOV external references. It limits JSON to 1 MiB, stderr to 64 KiB, streams to
+128, chapters to 512, probing analysis to 5 MB/5 seconds, and wall time to
+30 seconds. A 64 MiB single-allocation cap is not a total-RSS limit. Invalid or
+missing numeric fields remain `null`; inventories are refused, never silently
+truncated. Errors carry stable codes and path-free messages, not raw stderr.
+
+Cancel/timeout/overflow sends TERM, escalates to KILL after 500 ms and waits for
+close. A further 2-second drain failure reports `PROBE_STUCK` while keeping the
+slot occupied until actual exit. Quit freezes admission and drains local exports and inspection;
+repeated quit requests cannot bypass that drain. Installer handoff drains first
+and refuses to proceed if a helper is still active. A cleanup warning after all
+helpers exit retains its recovery record without preventing quit/install. Source selection/state are discarded
+on close or app exit; nothing is written to the source.
+
+An ordinary quit drains local media before committing downloader teardown.
+If that drain fails, download admission, the engine and update scheduling remain
+operational; local media stays frozen until the app closes. After a
+successful drain, queue admission and the engine freeze together before the
+first asynchronous history write. Downloads are cancelled before an updater
+abort can release its gate.
+The window close button prevents immediate destruction and delegates to this
+same drain; it does not set the quit flag early. A refused quit leaves the
+window available for the error and a later retry.
+
+See [bundled FFprobe](../third-party/ffprobe/README.md) for the verified production
+assets and source records. Supported production builds require the pinned helper.
+A development build without FFprobe returns `PROBE_MISSING` on open, with no
+download or startup failure.
+
+### Local media formatter
+
+The main-owned declarative planner ([format-plan.js](../src/main/services/local-media/format-plan.js)
+and [media-rules.js](../src/main/services/local-media/media-rules.js)) supports four
+intent-driven operations over bundled FFmpeg and FFprobe:
+
+1. **Convert (`convert`):** Universal H.264 + AAC `.mp4`, High-Efficiency HEVC `.mp4` (`-tag:v hvc1`), Modern AV1 `.mp4` (`libsvtav1`), WebM (`libvpx-vp9` + `libopus`), Edit-Ready Apple ProRes 422 `.mov` (`-fps_mode cfr`, `apl0`), and fast MKV/MOV remuxing, with optional single-range trim, aspect-locked resolution cap, FPS cap, and audio mute. Whenever source streams already fit the target container and trim/resize are untouched, video and player-compatible audio streams are copied without re-encoding (`-c copy`), while player-incompatible MP4 audio tracks (such as Opus/Vorbis/FLAC) auto-transcode only the audio stream to AAC.
+2. **Compress (`compress`):** Duration-aware target file size fitting (`10 MB`, `25 MB`, `50 MB`, `100 MB`) using 2-pass `libx264` with automatic resolution/audio-bitrate scaling and cumulative two-pass progress, plus single-pass balanced CRF compression.
+3. **Audio (`audio` / `extractAudio`):** Audio extraction and conversion into `MP3`, `M4A`, `WAV`, `FLAC`, or `Opus` (stream-copying when untrimmed and codec-matched).
+4. **GIF (`gif`):** Single-command `split` + `palettegen` + `paletteuse` 256-color palette GIF generation sampled strictly over the trimmed window (up to 2 minutes).
+
+[HardwareAccelerator](../src/main/services/local-media/hw-accel.js) performs a
+cached, bounded 1-frame raw `yuv420p` stdin preflight against platform GPU
+encoders (`h264_videotoolbox`, `hevc_videotoolbox`, `prores_videotoolbox`,
+`aac_at` on macOS; `nvenc`, `qsv`, `amf`, `vaapi` on Windows/Linux). If a
+hardware encode fails to initialize at export time, [LocalExport](../src/main/services/local-media/export.js)
+truncates the owned partial and retries once on the equivalent CPU encoder.
+
+[LocalExport](../src/main/services/local-media/export.js) reserves before replying,
+allows one local job at a time, passes an inherited verified input descriptor (`fd:0`)
+and an owned `.owner`-verified staging partial path through
+[export-worker.js](../src/main/services/local-media/export-worker.js),
+fsyncs and validates completed partials with FFprobe, and publishes atomically via
+[ExportOutput](../src/main/services/local-media/export-output.js) (`fs.link`,
+never overwriting existing files). Completed exports expose native OS file
+drag-out (`media:drag-output` -> `webContents.startDrag`) alongside folder reveal.
+
 ## Storage and privacy
 
 | Data | Location / behavior |
@@ -160,6 +317,12 @@ FFmpeg and Deno come from Cliply's shared `binaries` release. Build-time yt-dlp
 comes from official upstream archives. The runtime updater seeds from the package,
 then verifies, stages, probes and swaps newer upstream engines into writable user
 data under the gate. Calling `yt-dlp -U` is not the app's update mechanism.
+
+On Windows, atomic directory swaps retry only EPERM/EBUSY rename failures up to
+five times with 100–500 ms delays (1.5 seconds total per rename). The caller's
+replacement gate stays held through retire, install and any rollback; persistent
+failures still fail and retain existing recovery metadata. Other errors and
+platforms fail immediately. Probes still wait for child closure before swapping.
 
 Optional token recovery builds the provider's native dependencies per platform,
 checks a pinned payload hash and downloads only on demand. It is not a dependency

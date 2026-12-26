@@ -153,9 +153,14 @@ class CliplyApp {
   // init services
   async initializeServices() {
     try {
-      const resourcesPath = isDev
-        ? path.join(__dirname, "..", "..")
-        : process.resourcesPath
+      const isUnpackagedElectron =
+        app?.isPackaged === false &&
+        typeof process.resourcesPath === "string" &&
+        process.resourcesPath.includes(`${path.sep}node_modules${path.sep}electron${path.sep}`)
+      const resourcesPath =
+        isDev || isUnpackagedElectron
+          ? path.join(__dirname, "..", "..")
+          : process.resourcesPath
 
       // one settings store for the whole main process. ipc-handlers falls back
       // to constructing its own when the bag does not carry one, and two of
@@ -419,24 +424,31 @@ class CliplyApp {
     app.on("web-contents-created", (event, contents) => {
       // prevent navigation to external urls
       contents.on("will-navigate", (event, navigationUrl) => {
-        const parsedUrl = new URL(navigationUrl)
-
-        if (parsedUrl.origin !== "http://localhost:5173" && isDev) {
-          // allow dev server in development
-        } else if (!isDev && !navigationUrl.startsWith("file://")) {
-          event.preventDefault()
+        try {
+          const parsedUrl = new URL(navigationUrl)
+          if (isDev && parsedUrl.origin === "http://localhost:5173") {
+            return
+          }
+          if (!isDev && parsedUrl.protocol === "file:") {
+            return
+          }
+        } catch {
+          /* fall through to preventDefault */
         }
+        event.preventDefault()
       })
 
       // prevent new window creation
       contents.setWindowOpenHandler(({ url }) => {
-        shell.openExternal(url)
+        try {
+          const parsed = new URL(url)
+          if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+            Promise.resolve(shell.openExternal(parsed.href)).catch(() => {})
+          }
+        } catch {
+          /* refuse malformed or non-http(s) URLs */
+        }
         return { action: "deny" }
-      })
-
-      // disable node integration in new webcontents
-      contents.on("new-window", (event) => {
-        event.preventDefault()
       })
     })
   }
@@ -533,27 +545,25 @@ class CliplyApp {
    * @param {Object} [event] - electron's before-quit event
    */
   async onBeforeQuit(event) {
-    this.isQuitting = true
-
     // the quit we re-issued below, arriving back here
     if (this.hasShutDown) {
       return
     }
 
-    this.hasShutDown = true
-    clearTimeout(this.engineUpdateTimer)
-    this.engineUpdateTimer = null
-    // Stop new update work now. Abort staging only after downloads have been
-    // cancelled: releasing its gate earlier could wake a waiting operation.
-    this.services.ytdlpEngine?.freeze?.()
-    this.services.ytdlpUpdater?.shutdown?.({ abort: false })
+    // A second quit while the first drain is waiting must not bypass it.
+    if (event && typeof event.preventDefault === "function") event.preventDefault()
+    if (this.quitDrainInProgress) return
+    this.quitDrainInProgress = true
+    this.ipcHandlers?.localMedia?.freeze()
 
-    // cleared unconditionally, install or not: the check it would fire is
-    // already refused by the isQuitting flag above, so all an armed interval
-    // can do from here is outlive the work
-    if (this.periodicUpdateTimer) {
-      clearInterval(this.periodicUpdateTimer)
-      this.periodicUpdateTimer = null
+    // This drain can refuse the quit. Keep downloads and update scheduling
+    // operational until it succeeds; neither service can undo its shutdown.
+    try {
+      if (this.ipcHandlers?.localMedia) await this.ipcHandlers.localMedia.shutdown()
+    } catch {
+      this.quitDrainInProgress = false
+      dialog.showErrorBox("Local media is still stopping", "A local media helper has not stopped. Wait and close the app again.")
+      return
     }
 
     /**
@@ -571,8 +581,19 @@ class CliplyApp {
      */
     const installing = Boolean(global.isUpdating)
 
-    if (event && typeof event.preventDefault === "function") {
-      event.preventDefault()
+    this.isQuitting = true
+    // Freeze admission before the engine, with no await between them. A
+    // completed download must not give queued work a slot in a frozen engine.
+    if (!installing) this.freezeDownloadQueue()
+    clearTimeout(this.engineUpdateTimer)
+    this.engineUpdateTimer = null
+    // Abort staging only after downloads have been cancelled: releasing its
+    // gate earlier could wake a waiting operation.
+    this.services.ytdlpEngine?.freeze?.()
+    this.services.ytdlpUpdater?.shutdown?.({ abort: false })
+    if (this.periodicUpdateTimer) {
+      clearInterval(this.periodicUpdateTimer)
+      this.periodicUpdateTimer = null
     }
 
     try {
@@ -583,14 +604,6 @@ class CliplyApp {
 
       if (!installing) {
         this.updateState.isCheckingForUpdates = false
-
-        // no slot may change hands from here on, and nothing is settled by
-        // saying so: the marking below still finds every live row as it was.
-        // without it, a cancel already in flight settles while the history is
-        // being written, its slot goes to the first queued download, and a
-        // fresh process spawns into a quit that has already decided which
-        // processes it is waiting for
-        this.freezeDownloadQueue()
 
         // an install quit skips this with the rest of the teardown: nothing is
         // being cancelled there, so there is nothing to get in front of, and
@@ -655,7 +668,10 @@ class CliplyApp {
       console.error("Error during shutdown:", error)
     }
 
-    // outside the try: whatever went wrong above, the app still has to quit
+    // outside the try: download/analytics teardown failures retain their existing
+    // quit behavior; a failed local process drain returned before reaching here.
+    this.hasShutDown = true
+    this.quitDrainInProgress = false
     app.quit()
   }
 
@@ -757,7 +773,16 @@ class CliplyApp {
 }
 
 // Importing the class for checks must not start a second app or quit Electron.
-if (require.main === module) {
+// In Electron 45+, browser_init / default_app ESM bootstrap sets require.main
+// to the internal "electron" module and loads the app entry with module.parent === null.
+const isDirectMainEntry =
+  process.env.CLIPLY_DISABLE_AUTO_BOOT !== "1" &&
+  (require.main === module ||
+    (Boolean(process.versions.electron) &&
+      (module.parent == null || module.parent.id === "electron")))
+
+if (isDirectMainEntry) {
+  require("./services/local-media/preview").registerMediaScheme(require("electron").protocol)
   const gotTheLock = app.requestSingleInstanceLock()
 
   if (!gotTheLock) {
