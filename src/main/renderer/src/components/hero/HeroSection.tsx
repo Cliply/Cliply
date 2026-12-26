@@ -1,5 +1,5 @@
-import { LocalFileEntry } from "@/components/media/LocalFileEntry"
 import { DownloadsToggle } from "@/components/downloads/DownloadsToggle"
+import { QuickFeedbackPopover } from "@/components/feedback/QuickFeedbackPopover"
 import { LocaleToggle } from "@/components/ui/locale-toggle"
 import { MenuVertical } from "@/components/ui/menu-vertical"
 import { ModeToggle } from "@/components/ui/mode-toggle"
@@ -217,9 +217,12 @@ export function HeroSection() {
             transition={{ duration: 0.8, delay: 0.5, ease: "easeOut" }}
           >
             <SearchCard platform={selectedPlatform} />
-            <LocalFileEntry />
-            <p className="mt-5 px-4 text-center font-mono text-xs leading-relaxed text-slate-500 dark:text-slate-400 [@media(max-height:680px)]:mt-2.5">
-              {t("community.homePrompt")}{" "}
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 px-4 text-center font-mono text-xs leading-relaxed text-slate-500 dark:text-slate-400 [@media(max-height:680px)]:mt-3">
+              <span>{t("community.homePrompt")}</span>
+              <QuickFeedbackPopover />
+              <span aria-hidden="true" className="text-slate-400 dark:text-slate-600">
+                ·
+              </span>
               <a
                 href={DISCORD_INVITE_URL}
                 onClick={(event) => {
@@ -230,7 +233,7 @@ export function HeroSection() {
               >
                 {t("community.homeLink")}
               </a>
-            </p>
+            </div>
           </motion.div>
         </div>
       </div>
@@ -252,7 +255,7 @@ export function HeroSection() {
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ duration: 0.8, delay: 1.0 }}
-        className="relative z-20 shrink-0 px-4 pb-20 pt-2"
+        className="relative z-20 shrink-0 px-4 pb-32 pt-2 [@media(max-height:680px)]:pb-28"
       >
         <p
           className="text-center text-xs leading-relaxed text-slate-400 dark:text-slate-500"

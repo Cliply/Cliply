@@ -10,8 +10,8 @@ import { ru } from "@/lib/i18n/ru"
 import { useLocalExport } from "@/lib/stores/localExportStore"
 import { localMediaActions, useLocalMedia } from "@/lib/stores/localMediaStore"
 import type { MediaSource } from "@/lib/local-media-types"
+import { WorkspaceDock } from "@/components/layout/WorkspaceDock"
 import { LocalExportEvents } from "./LocalExportStatus"
-import { LocalFileEntry } from "./LocalFileEntry"
 import { NativeMediaPlayer } from "./NativeMediaPlayer"
 import MediaPage from "@/pages/MediaPage"
 
@@ -169,26 +169,30 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-test("entry opens formatter only after selection, exposes all 4 modes, trims, exports, and supports drag-out", async () => {
+test("dock switches to formatter, opens source after selection, exposes all 4 modes, trims, exports, and supports drag-out", async () => {
   vi.mocked(mediaApi.open)
     .mockResolvedValueOnce({ cancelled: true, source: null })
     .mockResolvedValueOnce({ cancelled: false, source })
 
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={["/"]}>
+      <WorkspaceDock />
       <Routes>
-        <Route path="/" element={<LocalFileEntry />} />
+        <Route path="/" element={<div data-testid="home-stub" />} />
         <Route path="/media" element={<MediaPage />} />
       </Routes>
     </MemoryRouter>
   )
 
-  fireEvent.click(screen.getByRole("button", { name: en["media.open"] }))
-  await waitFor(() => expect(useLocalMedia.getState().busy).toBe(false))
-  expect(screen.queryByRole("heading")).toBeNull()
+  fireEvent.click(screen.getByRole("link", { name: en["dock.formatter"] }))
+  await screen.findByRole("heading", { name: en["media.title"] })
 
   fireEvent.click(screen.getByRole("button", { name: en["media.open"] }))
-  await screen.findByRole("heading", { name: en["media.title"] })
+  await waitFor(() => expect(useLocalMedia.getState().busy).toBe(false))
+  expect(useLocalMedia.getState().source).toBeNull()
+
+  fireEvent.click(screen.getByRole("button", { name: en["media.open"] }))
+  await waitFor(() => expect(useLocalMedia.getState().source?.sourceId).toBe(source.sourceId))
   expect(screen.getAllByText("synthetic.mp4").length).toBeGreaterThan(0)
   expect(screen.getByText(en["media.instantCopyBadge"])).toBeTruthy()
 
@@ -231,8 +235,8 @@ test("missing helper has a readable alert; cancellation discards a late open rep
     new Error("Local inspection needs FFprobe. Downloads are still available.")
   )
   render(
-    <MemoryRouter>
-      <LocalFileEntry />
+    <MemoryRouter initialEntries={["/media"]}>
+      <MediaPage />
     </MemoryRouter>
   )
   fireEvent.click(screen.getByRole("button", { name: en["media.open"] }))
@@ -395,23 +399,24 @@ test("FileDropPhysics dropzone, DynamicIsland floating status, and 1-click downl
   vi.mocked(mediaApi.openDownload).mockResolvedValueOnce({ cancelled: false, source })
 
   const view = render(
-    <MemoryRouter initialEntries={["/"]}>
+    <MemoryRouter initialEntries={["/media"]}>
       <LocalExportEvents />
+      <WorkspaceDock />
       <Routes>
-        <Route path="/" element={<LocalFileEntry />} />
+        <Route path="/" element={<div data-testid="home-stub" />} />
         <Route path="/media" element={<MediaPage />} />
       </Routes>
     </MemoryRouter>
   )
 
-  // Dropping a file onto FileDropPhysics opens /media
+  // Dropping a file onto FileDropPhysics on /media opens the inspected source
   const dropSection = screen.getByLabelText(en["media.open"]).closest("section")!
   const droppedFile = new File(["video"], "clip.mp4", { type: "video/mp4" })
   fireEvent.drop(dropSection, {
     dataTransfer: { files: [droppedFile], types: ["Files"] }
   })
-  await screen.findByRole("heading", { name: en["media.title"] })
-  expect(mediaApi.openDroppedFile).toHaveBeenCalledWith(droppedFile)
+  await waitFor(() => expect(mediaApi.openDroppedFile).toHaveBeenCalledWith(droppedFile))
+  expect(screen.getAllByText("synthetic.mp4").length).toBeGreaterThan(0)
 
   // Navigate back to Home while an export is running -> DynamicIsland renders in <aside>
   act(() => {

@@ -32,6 +32,8 @@ async function run({ window, service, userData, cliplyApp }) {
   const facts = { platform: process.platform, arch: process.arch, electron: process.versions.electron, playback: [] }
   assert.equal(wc.getLastWebPreferences().webSecurity, true)
   assert.equal(wc.getLastWebPreferences().sandbox, true)
+  await click("Format")
+  await wait("document.querySelector('h1')?.textContent.includes('Local Media Formatter') && Array.from(document.querySelectorAll('button')).some(e=>(e.getAttribute('aria-label')||e.textContent.trim())==='Format local file')")
   for (const [filename, element] of [["preview.mp4", "video"], ["preview.wav", "audio"], ["preview.mp4", "video"]]) {
     service.selectFile = async () => path.join(userData, filename)
     await click(facts.playback.length ? "Change file" : "Format local file")

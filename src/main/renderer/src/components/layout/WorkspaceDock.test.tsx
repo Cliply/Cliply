@@ -10,8 +10,10 @@ import {
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { systemApi } from "@/lib/api"
+import { QuickFeedbackPopover } from "@/components/feedback/QuickFeedbackPopover"
 import { useLocale } from "@/lib/i18n"
-import { useDownloadsStore } from "@/lib/stores/downloadsStore"
+import { useLocalExport } from "@/lib/stores/localExportStore"
+import { useLocalMedia } from "@/lib/stores/localMediaStore"
 import { WorkspaceDock } from "./WorkspaceDock"
 
 vi.mock("@/lib/api", () => ({
@@ -31,7 +33,8 @@ vi.mock("@/lib/api", () => ({
 
 beforeEach(() => {
   useLocale.setState({ locale: "en" })
-  useDownloadsStore.setState({ panelOpen: false, rows: [] })
+  useLocalMedia.setState({ source: null, busy: false, error: null })
+  useLocalExport.setState({ pending: false })
 })
 
 afterEach(() => {
@@ -39,19 +42,21 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-describe("WorkspaceDock & DockNav", () => {
-  test("marks the active route item with aria-current='page' and updates across routes", () => {
+describe("WorkspaceDock (2-item MacBook zoom dock)", () => {
+  test("renders strictly the 2 primary modes (Download & Format) with visible labels and active state", () => {
     const { unmount } = render(
       <MemoryRouter initialEntries={["/"]}>
         <WorkspaceDock />
       </MemoryRouter>
     )
 
+    const links = screen.getAllByRole("link")
+    expect(links).toHaveLength(2)
     expect(
-      screen.getByRole("link", { name: "Downloader" }).getAttribute("aria-current")
+      screen.getByRole("link", { name: "Download" }).getAttribute("aria-current")
     ).toBe("page")
     expect(
-      screen.getByRole("link", { name: "Formatter" }).getAttribute("aria-current")
+      screen.getByRole("link", { name: "Format" }).getAttribute("aria-current")
     ).toBeNull()
 
     unmount()
@@ -63,27 +68,16 @@ describe("WorkspaceDock & DockNav", () => {
     )
 
     expect(
-      screen.getByRole("link", { name: "Formatter" }).getAttribute("aria-current")
+      screen.getByRole("link", { name: "Format" }).getAttribute("aria-current")
     ).toBe("page")
     expect(
-      screen.getByRole("link", { name: "Downloader" }).getAttribute("aria-current")
+      screen.getByRole("link", { name: "Download" }).getAttribute("aria-current")
     ).toBeNull()
   })
 
-  test("toggles the downloads panel and carries data-downloads-toggle + active badge", () => {
-    useDownloadsStore.setState({
-      panelOpen: false,
-      rows: [
-        {
-          downloadId: "dl-1",
-          title: "Clip 1",
-          status: "downloading",
-          progress: 40,
-          platform: "youtube",
-          mode: "video",
-          startedAt: Date.now()
-        } as never
-      ]
+  test("switches hover hint on Format when a local media file is already open", () => {
+    useLocalMedia.setState({
+      source: { sourceId: "src-1", filename: "clip.mp4" } as never
     })
 
     render(
@@ -92,29 +86,22 @@ describe("WorkspaceDock & DockNav", () => {
       </MemoryRouter>
     )
 
-    const downloadsButton = screen.getByRole("button", { name: /Downloads/ })
-    expect(downloadsButton.hasAttribute("data-downloads-toggle")).toBe(true)
-    expect(downloadsButton.getAttribute("aria-expanded")).toBe("false")
-    expect(downloadsButton.textContent).toContain("1")
-
-    fireEvent.click(downloadsButton)
-    expect(useDownloadsStore.getState().panelOpen).toBe(true)
-    expect(downloadsButton.getAttribute("aria-expanded")).toBe("true")
+    expect(screen.getByText("Return to formatter")).toBeTruthy()
   })
 })
 
-describe("QuickFeedbackPopover (PopoverForm)", () => {
-  test("opens, switches Idea vs Bug, submits via Cmd+Enter to GitHub draft, and shows success state", async () => {
+describe("QuickFeedbackPopover (inline PopoverForm)", () => {
+  test("opens from inline 'send feedback', switches Idea vs Bug, submits via Cmd+Enter, and shows success", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.assign(navigator, { clipboard: { writeText } })
 
     render(
-      <MemoryRouter initialEntries={["/media"]}>
-        <WorkspaceDock />
+      <MemoryRouter initialEntries={["/"]}>
+        <QuickFeedbackPopover />
       </MemoryRouter>
     )
 
-    const trigger = screen.getByRole("button", { name: "Feedback" })
+    const trigger = screen.getByRole("button", { name: "send feedback" })
     expect(trigger.getAttribute("aria-expanded")).toBe("false")
 
     fireEvent.click(trigger)
@@ -145,7 +132,7 @@ describe("QuickFeedbackPopover (PopoverForm)", () => {
     expect(openedUrl).toContain("labels=bug")
     expect(openedUrl).toContain("WebM+audio+preview+muted")
     expect(writeText).toHaveBeenCalledWith(
-      expect.stringContaining("Screen | `/media`")
+      expect.stringContaining("Screen | `/`")
     )
 
     expect(await screen.findByText("Draft ready on GitHub")).toBeTruthy()
@@ -154,11 +141,11 @@ describe("QuickFeedbackPopover (PopoverForm)", () => {
   test("dismisses cleanly when Escape is pressed", async () => {
     render(
       <MemoryRouter initialEntries={["/"]}>
-        <WorkspaceDock />
+        <QuickFeedbackPopover />
       </MemoryRouter>
     )
 
-    fireEvent.click(screen.getByRole("button", { name: "Feedback" }))
+    fireEvent.click(screen.getByRole("button", { name: "send feedback" }))
     expect(await screen.findByRole("dialog", { name: "Feedback" })).toBeTruthy()
 
     fireEvent.keyDown(window, { key: "Escape" })

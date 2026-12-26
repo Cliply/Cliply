@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils"
 
 interface DockNavContextValue {
   mouseX: MotionValue<number>
+  mouseY: MotionValue<number>
   magnification: number
   distance: number
   reducedMotion: boolean
@@ -33,23 +34,24 @@ function useDockNavContext() {
 }
 
 export interface DockNavProps extends React.HTMLAttributes<HTMLElement> {
-  /** Maximum scale factor applied to the hovered icon (GPU transform only). */
+  /** Maximum scale factor applied to the hovered item from bottom origin (MacBook Dock zoom). */
   magnification?: number
-  /** Pointer influence radius in pixels. */
+  /** Pointer influence radius in pixels across sibling items. */
   distance?: number
 }
 
 export function DockNav({
   children,
   className,
-  magnification = 1.15,
-  distance = 110,
+  magnification = 1.16,
+  distance = 165,
   onPointerMove,
   onPointerLeave,
   ...props
 }: DockNavProps) {
   const reducedMotion = Boolean(useReducedMotion())
   const mouseX = useMotionValue(Infinity)
+  const mouseY = useMotionValue(Infinity)
   const [isWarm, setIsWarm] = React.useState(false)
   const coolTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -78,6 +80,7 @@ export function DockNav({
   const contextValue = React.useMemo<DockNavContextValue>(
     () => ({
       mouseX,
+      mouseY,
       magnification,
       distance,
       reducedMotion,
@@ -85,7 +88,7 @@ export function DockNav({
       warmTooltips,
       coolTooltips
     }),
-    [mouseX, magnification, distance, reducedMotion, isWarm, warmTooltips, coolTooltips]
+    [mouseX, mouseY, magnification, distance, reducedMotion, isWarm, warmTooltips, coolTooltips]
   )
 
   return (
@@ -94,16 +97,18 @@ export function DockNav({
         onPointerMove={(event) => {
           if (!reducedMotion && event.pointerType === "mouse") {
             mouseX.set(event.clientX)
+            mouseY.set(event.clientY)
           }
           onPointerMove?.(event)
         }}
         onPointerLeave={(event) => {
           mouseX.set(Infinity)
+          mouseY.set(Infinity)
           coolTooltips()
           onPointerLeave?.(event)
         }}
         className={cn(
-          "inline-flex items-center gap-1 rounded-2xl border border-slate-200/90 bg-white/90 px-2 py-1.5 backdrop-blur-md dark:border-slate-700/80 dark:bg-slate-900/90 app-no-drag",
+          "inline-flex items-end gap-1.5 rounded-[22px] border border-slate-200/90 bg-slate-100/85 p-1.5 backdrop-blur-xl dark:border-slate-700/80 dark:bg-slate-900/90 app-no-drag",
           className
         )}
         {...props}
@@ -117,6 +122,10 @@ export function DockNav({
 export interface DockNavItemProps {
   icon: React.ReactNode
   label: string
+  /** Optional hover caption shown in the floating MacBook-dock pill above the item. */
+  hint?: string
+  /** Whether to display `label` visibly beside the icon inside the dock tile. */
+  showLabel?: boolean
   /** Internal router destination. Renders a `<Link>` when provided. */
   to?: string
   /** External URL destination. Renders an `<a>` when provided. */
@@ -129,13 +138,14 @@ export interface DockNavItemProps {
   disabled?: boolean
   onClick?: (event: React.MouseEvent<HTMLElement>) => void
   "aria-expanded"?: boolean
-  "data-downloads-toggle"?: string
   className?: string
 }
 
 export function DockNavItem({
   icon,
   label,
+  hint,
+  showLabel = false,
   to,
   href,
   active = false,
@@ -144,11 +154,11 @@ export function DockNavItem({
   disabled = false,
   onClick,
   "aria-expanded": ariaExpanded,
-  "data-downloads-toggle": dataDownloadsToggle,
   className
 }: DockNavItemProps) {
   const {
     mouseX,
+    mouseY,
     magnification,
     distance,
     reducedMotion,
@@ -171,22 +181,28 @@ export function DockNavItem({
 
   React.useEffect(() => clearOpenTimer, [clearOpenTimer])
 
-  const distanceFromPointer = useTransform(mouseX, (val) => {
-    if (reducedMotion || !Number.isFinite(val)) return Infinity
+  // Continuous 2D proximity curve so approaching from above or sweeping horizontally
+  // blooms each item smoothly from its bottom anchor like the macOS Dock.
+  const proximity = useTransform([mouseX, mouseY], ([xVal, yVal]) => {
+    const x = Number(xVal)
+    const y = Number(yVal)
+    if (reducedMotion || !Number.isFinite(x) || !Number.isFinite(y)) return 0
     const rect = itemRef.current?.getBoundingClientRect()
-    if (!rect) return Infinity
-    return val - (rect.left + rect.width / 2)
+    if (!rect) return 0
+    const dx = x - (rect.left + rect.width / 2)
+    const dy = (y - (rect.top + rect.height / 2)) * 0.65
+    const dist = Math.hypot(dx, dy)
+    if (dist >= distance) return 0
+    // Smooth cosine bell curve (0 -> 1 -> 0) for organic MacBook Dock magnification
+    const t = dist / distance
+    return 0.5 * (1 + Math.cos(Math.PI * t))
   })
 
-  const targetScale = useTransform(
-    distanceFromPointer,
-    [-distance, 0, distance],
-    [1, magnification, 1]
-  )
-  const targetY = useTransform(distanceFromPointer, [-distance, 0, distance], [0, -2.5, 0])
+  const targetScale = useTransform(proximity, [0, 1], [1, magnification])
+  const targetY = useTransform(proximity, [0, 1], [0, -5.5])
 
-  const scale = useSpring(targetScale, { mass: 0.12, stiffness: 220, damping: 18 })
-  const y = useSpring(targetY, { mass: 0.12, stiffness: 220, damping: 18 })
+  const scale = useSpring(targetScale, { mass: 0.14, stiffness: 250, damping: 19 })
+  const y = useSpring(targetY, { mass: 0.14, stiffness: 250, damping: 19 })
 
   const showTooltip = (viaKeyboard = false) => {
     clearOpenTimer()
@@ -201,7 +217,7 @@ export function DockNavItem({
       setTooltipVisible(true)
       warmTooltips()
       openTimerRef.current = null
-    }, 200)
+    }, 160)
   }
 
   const hideTooltip = () => {
@@ -209,22 +225,47 @@ export function DockNavItem({
     setTooltipVisible(false)
   }
 
+  const tooltipText = hint || label
+
   const sharedClasses = cn(
-    "relative flex size-9 touch-manipulation select-none items-center justify-center rounded-xl outline-none",
-    "transition-[transform,background-color,color] duration-150 ease-snappy active:scale-[0.96] motion-reduce:transition-none",
+    "group/dock-item relative flex touch-manipulation select-none items-center border outline-none",
+    showLabel
+      ? "h-11 gap-2.5 rounded-2xl px-3.5"
+      : "size-10 justify-center rounded-2xl",
+    "transition-[transform,background-color,color,border-color] duration-150 ease-snappy active:scale-[0.96] motion-reduce:transition-none",
     "focus-visible:ring-2 focus-visible:ring-cyan-500",
     active
-      ? "bg-cyan-500/14 text-cyan-700 dark:bg-cyan-400/16 dark:text-cyan-300"
-      : "text-slate-600 hover:bg-slate-100/90 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/90 dark:hover:text-white",
+      ? "border-slate-200/90 bg-white text-slate-950 dark:border-slate-700/85 dark:bg-slate-800 dark:text-white"
+      : "border-transparent text-slate-600 hover:border-slate-200/85 hover:bg-white/95 hover:text-slate-950 dark:text-slate-300 dark:hover:border-slate-700/80 dark:hover:bg-slate-800/95 dark:hover:text-white",
     disabled && "pointer-events-none opacity-45",
     className
   )
 
   const innerContent = (
     <>
-      <span className="flex items-center justify-center" aria-hidden="true">
+      <span
+        aria-hidden="true"
+        className={cn(
+          "relative flex size-8 shrink-0 items-center justify-center rounded-[10px] transition-[background-color,color,transform] duration-150 ease-snappy",
+          active
+            ? "bg-cyan-600 text-white dark:bg-cyan-500 dark:text-slate-950"
+            : "bg-slate-200/75 text-slate-700 group-hover/dock-item:bg-cyan-500/14 group-hover/dock-item:text-cyan-700 dark:bg-slate-800/90 dark:text-slate-200 dark:group-hover/dock-item:bg-cyan-400/16 dark:group-hover/dock-item:text-cyan-300"
+        )}
+      >
         {icon}
+
+        {!badge && statusDot && (
+          <span className="pointer-events-none absolute -right-0.5 -top-0.5 flex size-2.5 items-center justify-center rounded-full bg-white dark:bg-slate-900">
+            <span className="size-1.5 rounded-full bg-cyan-500 dark:bg-cyan-400" />
+          </span>
+        )}
       </span>
+
+      {showLabel && (
+        <span className="pr-0.5 font-mono text-[13px] font-medium tracking-tight">
+          {label}
+        </span>
+      )}
 
       {typeof badge === "number" && badge > 0 && (
         <span className="pointer-events-none absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-cyan-600 px-1 font-mono text-[10px] font-medium leading-none tabular-nums text-white">
@@ -232,31 +273,23 @@ export function DockNavItem({
         </span>
       )}
 
-      {!badge && statusDot && (
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute right-1 top-1 size-1.5 rounded-full bg-cyan-500 dark:bg-cyan-400"
-        />
-      )}
-
       {active && (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute bottom-1 left-1/2 h-1 w-3 -translate-x-1/2 rounded-full bg-cyan-600 dark:bg-cyan-400"
+          className="pointer-events-none absolute bottom-1 left-1/2 h-1 w-4 -translate-x-1/2 rounded-full bg-cyan-600 dark:bg-cyan-400"
         />
       )}
     </>
   )
 
-  const dataProps =
-    dataDownloadsToggle !== undefined
-      ? { "data-downloads-toggle": dataDownloadsToggle }
-      : {}
-
   return (
     <motion.div
       ref={itemRef}
-      style={reducedMotion ? undefined : { scale, y }}
+      style={
+        reducedMotion
+          ? undefined
+          : { scale, y, transformOrigin: "50% 100%" }
+      }
       onPointerEnter={(event) => {
         if (event.pointerType === "mouse") showTooltip(false)
       }}
@@ -266,16 +299,16 @@ export function DockNavItem({
       onKeyDown={(event) => {
         if (event.key === "Escape") hideTooltip()
       }}
-      className="relative flex items-center justify-center"
+      className="relative flex origin-bottom items-center justify-center will-change-transform"
     >
-      {/* Origin-aware tooltip with instant subsequent hover behavior */}
+      {/* Origin-aware MacBook-dock floating caption with instant subsequent hover */}
       <span
         id={tooltipId}
         role="tooltip"
         aria-hidden={!tooltipVisible}
         data-instant={instantOpen ? "" : undefined}
         className={cn(
-          "pointer-events-none absolute -top-9 left-1/2 z-40 -translate-x-1/2 whitespace-nowrap rounded-lg border border-slate-200/90 bg-slate-900 px-2.5 py-1 font-mono text-[11px] font-medium text-white origin-bottom dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100",
+          "pointer-events-none absolute -top-10 left-1/2 z-40 -translate-x-1/2 whitespace-nowrap rounded-xl border border-slate-200/90 bg-slate-900/95 px-2.5 py-1 font-mono text-[11px] font-medium text-white origin-bottom dark:border-slate-700 dark:bg-slate-800/95 dark:text-slate-100",
           instantOpen || reducedMotion
             ? "transition-none"
             : "transition-[opacity,transform] duration-150 ease-snappy",
@@ -284,7 +317,7 @@ export function DockNavItem({
             : "translate-y-1 scale-95 opacity-0"
         )}
       >
-        {label}
+        {tooltipText}
       </span>
 
       {to ? (
@@ -297,7 +330,6 @@ export function DockNavItem({
             onClick?.(event)
           }}
           className={sharedClasses}
-          {...dataProps}
         >
           {innerContent}
         </Link>
@@ -312,7 +344,6 @@ export function DockNavItem({
             onClick?.(event)
           }}
           className={sharedClasses}
-          {...dataProps}
         >
           {innerContent}
         </a>
@@ -327,7 +358,6 @@ export function DockNavItem({
             onClick?.(event)
           }}
           className={sharedClasses}
-          {...dataProps}
         >
           {innerContent}
         </button>
@@ -342,7 +372,7 @@ export function DockNavSeparator({ className }: { className?: string }) {
       role="separator"
       aria-orientation="vertical"
       className={cn(
-        "mx-0.5 h-5 w-px shrink-0 bg-slate-200/90 dark:bg-slate-700/80",
+        "mx-0.5 my-auto h-5 w-px shrink-0 bg-slate-200/90 dark:bg-slate-700/80",
         className
       )}
     />

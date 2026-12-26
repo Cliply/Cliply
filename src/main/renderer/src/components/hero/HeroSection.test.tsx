@@ -19,7 +19,10 @@ import { systemApi } from "@/lib/api"
 
 vi.mock("@/lib/api", () => ({
   updaterApi: { checkForUpdates: vi.fn() },
-  systemApi: { openExternal: vi.fn() }
+  systemApi: {
+    openExternal: vi.fn().mockResolvedValue(true),
+    getDiagnostics: vi.fn().mockResolvedValue(null)
+  }
 }))
 vi.mock("sonner", () => ({
   toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() })
@@ -46,6 +49,7 @@ vi.mock("@/components/ui/menu-vertical", () => ({
 vi.mock("@/components/ui/mode-toggle", () => ({ ModeToggle: () => <div /> }))
 vi.mock("react-router-dom", () => ({
   useNavigate: () => vi.fn(),
+  useLocation: () => ({ pathname: "/" }),
   Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a>
 }))
 
@@ -56,14 +60,17 @@ beforeEach(() => {
 
 afterEach(cleanup)
 
-test("the home invite opens Discord through the browser bridge", async () => {
+test("the home invite opens Discord and offers inline PopoverForm feedback", async () => {
   const { HeroSection } = await import("./HeroSection")
   render(<HeroSection />)
 
-  fireEvent.click(screen.getByRole("link", { name: "come chat on discord" }))
+  fireEvent.click(screen.getByRole("link", { name: "discord" }))
   expect(systemApi.openExternal).toHaveBeenLastCalledWith(
     "https://discord.gg/kjhtgYFFbh"
   )
+
+  fireEvent.click(screen.getByRole("button", { name: "send feedback" }))
+  expect(await screen.findByRole("dialog", { name: "Feedback" })).toBeTruthy()
 })
 
 describe("the line in the top chrome", () => {

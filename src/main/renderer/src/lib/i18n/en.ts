@@ -177,11 +177,11 @@ export const en = {
   "menu.donate": "donate",
   "menu.github": "github",
 
-  "dock.label": "Workspace navigation",
-  "dock.downloader": "Downloader",
-  "dock.formatter": "Formatter",
-  "dock.downloads": "Downloads",
-  "dock.about": "About",
+  "dock.label": "Workspace mode",
+  "dock.downloader": "Download",
+  "dock.downloaderHint": "YouTube · TikTok · Instagram · Pinterest",
+  "dock.formatter": "Format",
+  "dock.formatterHint": "Convert · Compress · Audio · Trim · GIF",
   "dock.feedback": "Feedback",
   "dock.feedbackLabel": "Share an idea or report an issue",
   "dock.feedbackType": "Feedback category",
@@ -560,8 +560,9 @@ export const en = {
   // what a bar with no position tells assistive tech
   "progress.working": "Working",
 
-  "community.homePrompt": "got an idea for cliply?",
-  "community.homeLink": "come chat on discord",
+  "community.homePrompt": "got an idea?",
+  "community.sendFeedback": "send feedback",
+  "community.homeLink": "discord",
   "feedback.title": "help shape cliply",
   "feedback.subtitle": "get help, share ideas, see what's next.",
   "feedback.cta": "join discord",
