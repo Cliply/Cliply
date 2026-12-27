@@ -271,23 +271,26 @@
       "artifactName": "Cliply.Setup.${version}.${ext}"
     },
     "dmg": {
-      "title": "Cliply ${version}",
+      "title": "Cliply",
       "artifactName": "Cliply-${version}-${arch}.${ext}",
+      "background": "build/background.png",
+      "iconSize": 88,
+      "iconTextSize": 12,
       "contents": [
         {
-          "x": 130,
-          "y": 220
+          "x": 170,
+          "y": 150
         },
         {
-          "x": 410,
-          "y": 220,
+          "x": 470,
+          "y": 150,
           "type": "link",
           "path": "/Applications"
         }
       ],
       "window": {
-        "width": 540,
-        "height": 380
+        "width": 640,
+        "height": 400
       }
     },
     "appImage": {

@@ -106,6 +106,7 @@ class CliplyApp {
       // app.getLocale(), which answers with an empty string before it - and
       // services can finish first on a fast machine
       await app.whenReady()
+      this.configureMacAboutPanel()
       this.createMenu()
 
       // setup auto-updater in production
@@ -392,6 +393,7 @@ class CliplyApp {
     app.whenReady().then(() => {
       this.createWindow()
       this.reportLaunch()
+      void this.promptMoveToApplicationsIfRunningFromDmg()
 
       // macos: re-create window when dock icon clicked
       app.on("activate", () => {
@@ -813,6 +815,77 @@ class CliplyApp {
 
   getAppIcon() {
     return getAppIcon()
+  }
+
+  configureMacAboutPanel() {
+    if (
+      process.platform !== "darwin" ||
+      typeof app.setAboutPanelOptions !== "function"
+    ) {
+      return
+    }
+    try {
+      const version = getAppVersion()
+      app.setAboutPanelOptions({
+        applicationName: "Cliply",
+        ...(version && version !== UNKNOWN_VERSION
+          ? { applicationVersion: version, version: "" }
+          : {}),
+        credits:
+          "Free & open-source video downloader and local media formatter",
+        website: "https://cliply.space"
+      })
+    } catch {
+      // non-fatal native panel metadata
+    }
+  }
+
+  async promptMoveToApplicationsIfRunningFromDmg(execPath = process.execPath) {
+    if (
+      process.platform !== "darwin" ||
+      !app.isPackaged ||
+      process.env.CI ||
+      process.env.CLIPLY_SMOKE_USER_DATA ||
+      typeof execPath !== "string" ||
+      !execPath.startsWith("/Volumes/") ||
+      typeof app.isInApplicationsFolder !== "function" ||
+      typeof app.moveToApplicationsFolder !== "function"
+    ) {
+      return false
+    }
+
+    try {
+      if (app.isInApplicationsFolder()) {
+        return false
+      }
+      const result = await dialog.showMessageBox(this.mainWindow || undefined, {
+        type: "question",
+        buttons: ["Move to Applications", "Keep Here"],
+        defaultId: 0,
+        cancelId: 1,
+        title: "Move Cliply to Applications",
+        message: "Move Cliply to your Applications folder?",
+        detail:
+          "Cliply is running from a read-only disk image. Moving it to Applications keeps it on your Mac and enables automatic background updates."
+      })
+      const buttonIndex =
+        typeof result === "number" ? result : result && result.response
+      if (buttonIndex !== 0) {
+        return false
+      }
+      return Boolean(
+        app.moveToApplicationsFolder({
+          conflictHandler: (conflictType) =>
+            conflictType === "exists" || conflictType === "existsAndRunning"
+        })
+      )
+    } catch (error) {
+      console.warn(
+        "Move to Applications skipped:",
+        error && error.message
+      )
+      return false
+    }
   }
 
   createMenu() {
