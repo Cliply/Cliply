@@ -60,6 +60,7 @@
   "build": {
     "appId": "com.cliply.desktop",
     "productName": "Cliply",
+    "detectUpdateChannel": false,
     "directories": {
       "output": "dist",
       "buildResources": "build"
