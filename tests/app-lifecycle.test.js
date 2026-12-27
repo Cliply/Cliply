@@ -1566,6 +1566,85 @@ describe("quitting", () => {
     expect(mockAnalytics.flush).toHaveBeenCalledTimes(1)
   })
 
+  it("skips preventDefault when updateDrainComplete was pre-drained before quitAndInstall", async () => {
+    global.isUpdating = true
+    global.updateDrainComplete = true
+
+    try {
+      const event = quitEvent()
+      await app.onBeforeQuit(event)
+
+      expect(event.preventDefault).not.toHaveBeenCalled()
+      expect(app.hasShutDown).toBe(true)
+      expect(app.isQuitting).toBe(true)
+      expect(mockAnalytics.flush).not.toHaveBeenCalled()
+    } finally {
+      global.isUpdating = false
+      delete global.updateDrainComplete
+    }
+  })
+
+  it("quits on window-all-closed on macOS once an update or shutdown drain is active", () => {
+    const originalPlatform = Object.getOwnPropertyDescriptor(process, "platform")
+    Object.defineProperty(process, "platform", { value: "darwin" })
+
+    try {
+      app.setupAppEvents()
+      const onAllClosed = mockElectron.app.on.mock.calls.find(
+        ([name]) => name === "window-all-closed"
+      )[1]
+
+      onAllClosed()
+      expect(mockElectron.app.quit).not.toHaveBeenCalled()
+
+      global.isUpdating = true
+      onAllClosed()
+      expect(mockElectron.app.quit).toHaveBeenCalledTimes(1)
+
+      global.isUpdating = false
+      app.hasShutDown = true
+      onAllClosed()
+      expect(mockElectron.app.quit).toHaveBeenCalledTimes(2)
+    } finally {
+      global.isUpdating = false
+      if (originalPlatform) {
+        Object.defineProperty(process, "platform", originalPlatform)
+      }
+    }
+  })
+
+  it("arms the macOS Squirrel exit failsafe after draining when a staged update is waiting on ShipIt", async () => {
+    const originalPlatform = Object.getOwnPropertyDescriptor(process, "platform")
+    Object.defineProperty(process, "platform", { value: "darwin" })
+    jest.useFakeTimers()
+
+    const closeServerIfExists = jest.fn()
+    app.autoUpdater = {
+      squirrelDownloadedUpdate: true,
+      closeServerIfExists
+    }
+
+    try {
+      const event = quitEvent()
+      const quitting = app.onBeforeQuit(event)
+      await microtasks()
+      await quitting
+
+      expect(mockAnalytics.flush).toHaveBeenCalledTimes(1)
+      expect(mockElectron.app.quit).toHaveBeenCalledTimes(1)
+      expect(closeServerIfExists).toHaveBeenCalledTimes(1)
+      expect(mockElectron.app.exit).not.toHaveBeenCalled()
+
+      jest.advanceTimersByTime(600)
+      expect(mockElectron.app.exit).toHaveBeenCalledWith(0)
+    } finally {
+      jest.useRealTimers()
+      if (originalPlatform) {
+        Object.defineProperty(process, "platform", originalPlatform)
+      }
+    }
+  })
+
   it("drains when an update is installing, and only skips the teardown", async () => {
     // installing an update is still a quit, and it is the quit whose last
     // events matter most: it is the boundary between two versions, which is

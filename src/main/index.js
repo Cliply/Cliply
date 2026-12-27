@@ -403,8 +403,13 @@ class CliplyApp {
 
     // all windows closed
     app.on("window-all-closed", () => {
-      // macos: keep app running when all windows closed
-      if (process.platform !== "darwin") {
+      // macos: keep app running when all windows closed, unless a quit drain or
+      // update handoff has already closed the window on the way out
+      if (
+        process.platform !== "darwin" ||
+        Boolean(global.isUpdating) ||
+        this.hasShutDown
+      ) {
         app.quit()
       }
     })
@@ -545,8 +550,13 @@ class CliplyApp {
    * @param {Object} [event] - electron's before-quit event
    */
   async onBeforeQuit(event) {
-    // the quit we re-issued below, arriving back here
-    if (this.hasShutDown) {
+    // the quit we re-issued below (or pre-drained before Squirrel.Mac's
+    // quitAndInstall called [NSApp terminate:nil]), arriving back here:
+    // never call event.preventDefault() once pre-drained, or Cocoa cancels
+    // Squirrel.Mac's relaunch termination and leaves ShipIt waiting on our PID.
+    if (this.hasShutDown || global.updateDrainComplete) {
+      this.hasShutDown = true
+      this.isQuitting = true
       return
     }
 
@@ -677,6 +687,40 @@ class CliplyApp {
     this.hasShutDown = true
     this.quitDrainInProgress = false
     app.quit()
+
+    // On macOS, when Squirrel.Mac has staged an update, Pass 1's quit triggers
+    // Squirrel's swizzled applicationShouldTerminate: (which launches ShipIt
+    // and enters a one-shot NSTerminateLater latch). If Pass 1's preventDefault()
+    // cancelled Cocoa termination, Pass 2's app.quit() (and even Dock -> Quit)
+    // can be swallowed by that latch while ShipIt waits on our PID. Close
+    // MacUpdater's localhost proxy if still open and arm an unref'd exit(0)
+    // failsafe so the fully-drained process always terminates cleanly.
+    const activeUpdater = this.autoUpdater || autoUpdater
+    const hasStagedMacUpdate =
+      Boolean(global.isUpdating) ||
+      Boolean(activeUpdater && activeUpdater.squirrelDownloadedUpdate) ||
+      Boolean(
+        this.updaterController &&
+          typeof this.updaterController.getState === "function" &&
+          this.updaterController.getState().phase === "ready_to_install"
+      )
+    if (process.platform === "darwin" && hasStagedMacUpdate) {
+      if (
+        activeUpdater &&
+        activeUpdater.squirrelDownloadedUpdate &&
+        typeof activeUpdater.closeServerIfExists === "function"
+      ) {
+        activeUpdater.closeServerIfExists()
+      }
+      if (typeof app.exit === "function") {
+        const squirrelExitTimer = setTimeout(() => {
+          app.exit(0)
+        }, 600)
+        if (typeof squirrelExitTimer.unref === "function") {
+          squirrelExitTimer.unref()
+        }
+      }
+    }
   }
 
   /**

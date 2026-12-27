@@ -1,13 +1,13 @@
 /node_modules
 /dist
-/build
+/build/*
+!/build/entitlements.mac.plist
 /release
 # Note: Keep package-lock.json, yarn.lock, pnpm-lock.yaml for reproducible builds
 /bun.lockb
 .env
 # /binaries - commented out to allow documentation
 
-build/
 dist/
 # anchored: unanchored, this also swallowed
 # src/main/renderer/src/components/downloads, which is source
