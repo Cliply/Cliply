@@ -594,6 +594,24 @@ export interface UpdateProgress {
   transferred?: number
 }
 
+export type UpdateSnapshotPhase =
+  | "idle"
+  | "checking"
+  | "manual_available"
+  | "ready_to_download"
+  | "downloading"
+  | "ready_to_install"
+  | "installing"
+  | "error"
+
+export interface UpdateSnapshot {
+  phase: UpdateSnapshotPhase
+  info: UpdateInfo | null
+  progress: UpdateProgress | null
+  error: string | null
+  manual: boolean
+}
+
 export interface UpdateStatus {
   checking?: boolean
   available?: boolean

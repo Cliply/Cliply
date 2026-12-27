@@ -75,6 +75,7 @@ const IPC_CHANNELS = {
   UPDATE_CHECK: "update:check",
   UPDATE_DOWNLOAD: "update:download",
   UPDATE_INSTALL: "update:install",
+  UPDATE_GET_STATE: "update:get-state",
   UPDATE_CHECKING: "update:checking",
   UPDATE_AVAILABLE: "update:available",
   UPDATE_NOT_AVAILABLE: "update:not-available",

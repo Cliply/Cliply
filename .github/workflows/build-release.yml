@@ -51,9 +51,42 @@ jobs:
           "$ENGINE" --version
           echo "app_version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
 
-      - run: npx electron-builder --mac --publish never
+      - name: Package macOS app (Developer ID signed & notarized when secrets exist)
         env:
-          CSC_IDENTITY_AUTO_DISCOVERY: false
+          CSC_LINK: ${{ secrets.MACOS_CERT_P12 }}
+          CSC_KEY_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          RAW_APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          RAW_APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          RAW_APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          RAW_APPLE_ID: ${{ secrets.APPLE_ID }}
+          RAW_APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          RAW_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "$CSC_LINK" ] && [ -n "$CSC_KEY_PASSWORD" ]; then
+            echo "Apple Developer ID certificate configured — signing macOS release..."
+            export CSC_IDENTITY_AUTO_DISCOVERY=true
+
+            if [ -n "$RAW_APPLE_API_KEY_P8" ] && [ -n "$RAW_APPLE_API_KEY_ID" ] && [ -n "$RAW_APPLE_API_ISSUER" ]; then
+              echo "App Store Connect API key configured — enabling notarytool notarization..."
+              KEY_PATH="$RUNNER_TEMP/AuthKey_${RAW_APPLE_API_KEY_ID}.p8"
+              printf '%s' "$RAW_APPLE_API_KEY_P8" | base64 --decode > "$KEY_PATH"
+              chmod 600 "$KEY_PATH"
+              export APPLE_API_KEY="$KEY_PATH"
+              export APPLE_API_KEY_ID="$RAW_APPLE_API_KEY_ID"
+              export APPLE_API_ISSUER="$RAW_APPLE_API_ISSUER"
+            elif [ -n "$RAW_APPLE_ID" ] && [ -n "$RAW_APPLE_APP_SPECIFIC_PASSWORD" ] && [ -n "$RAW_APPLE_TEAM_ID" ]; then
+              echo "Apple ID app-specific password configured — enabling notarytool notarization..."
+              export APPLE_ID="$RAW_APPLE_ID"
+              export APPLE_APP_SPECIFIC_PASSWORD="$RAW_APPLE_APP_SPECIFIC_PASSWORD"
+              export APPLE_TEAM_ID="$RAW_APPLE_TEAM_ID"
+            else
+              echo "::warning::Signing certificate is set, but notarization credentials are incomplete — skipping notarization."
+            fi
+          else
+            echo "::notice::MACOS_CERT_P12 secret not set — building ad-hoc unsigned macOS release."
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+          fi
+          npx electron-builder --mac --publish never
 
       - name: Verify packaged helpers
         run: node scripts/verify-packaged-helpers.js --resources dist/mac-arm64/Cliply.app/Contents/Resources
@@ -178,6 +211,7 @@ jobs:
       tag: ${{ steps.info.outputs.tag }}
       version: ${{ needs.build-macos.outputs.app_version }}
       dmg_sha256: ${{ steps.dmg_hash.outputs.sha256 }}
+      prerelease: ${{ steps.info.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -200,6 +234,11 @@ jobs:
             TAG="v$(node -p "require('./package.json').version")"
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if [[ "$TAG" == *-* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - uses: actions/download-artifact@v4
         with:
@@ -258,16 +297,23 @@ jobs:
 
           gh release delete "$TAG" --yes 2>/dev/null || true
 
+          if [[ "$TAG" == *-* ]]; then
+            RELEASE_FLAG="--prerelease"
+          else
+            RELEASE_FLAG="--latest"
+          fi
+
           gh release create "$TAG" \
             --title "Cliply ${{ needs.build-macos.outputs.app_version }}" \
             --notes-file "$RUNNER_TEMP/cliply-release-notes.md" \
-            --latest \
+            "$RELEASE_FLAG" \
             "${FILES[@]}"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   update-homebrew-tap:
     needs: [create-release]
+    if: needs.create-release.outputs.prerelease != 'true'
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:
@@ -321,6 +367,7 @@ jobs:
 
   update-winget:
     needs: [create-release]
+    if: needs.create-release.outputs.prerelease != 'true'
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:

@@ -1069,6 +1069,10 @@ class IPCHandlers {
       this.handleInstallUpdate.bind(this)
     )
     ipcMain.handle(
+      IPC_CHANNELS.UPDATE_GET_STATE,
+      this.handleGetUpdateState.bind(this)
+    )
+    ipcMain.handle(
       "update:force-security-check",
       this.handleForceSecurityCheck.bind(this)
     )
@@ -2640,10 +2644,25 @@ class IPCHandlers {
     if (!this.installUpdatePromise) {
       this.installUpdatePromise = this.installAfterMediaDrain()
       const result = await this.installUpdatePromise
-      if (!result.success) this.installUpdatePromise = null
+      if (!result.success || !result.data?.installing) {
+        this.installUpdatePromise = null
+      }
       return result
     }
     return this.installUpdatePromise
+  }
+
+  async handleGetUpdateState(_event) {
+    if (!this.updaterController) {
+      return this.createSuccess({
+        phase: "idle",
+        info: null,
+        progress: null,
+        error: null,
+        manual: false
+      })
+    }
+    return this.createSuccess(this.updaterController.getState())
   }
 
   async installAfterMediaDrain() {
@@ -2655,19 +2674,46 @@ class IPCHandlers {
         )
       }
 
+      // Never interrupt an active video download or active formatter export/probe:
+      // setting global.isUpdating=true skips download teardown in onBeforeQuit,
+      // which would leave yt-dlp.exe/ffmpeg.exe holding NTFS file locks on Windows.
+      // Deferring keeps autoInstallOnAppQuit armed so the update applies cleanly on close.
+      const hasActiveDownloads = Boolean(
+        this.runner && this.runner.active && this.runner.active.size > 0
+      )
+      const hasActiveLocalMedia = Boolean(
+        this.localMedia &&
+          ((this.localMedia.exports && this.localMedia.exports.busy) ||
+            this.localMedia.pending)
+      )
+      if (hasActiveDownloads || hasActiveLocalMedia) {
+        return this.createSuccess({
+          installing: false,
+          deferred: true
+        })
+      }
+
       // Both inspection and local writers must drain before installer handoff.
       await this.localMedia.shutdown()
 
       // set a flag to indicate we're updating
       global.isUpdating = true
 
-      // use setImmediate to allow the response to be sent before quitting
+      // use setImmediate to allow the response to be sent before quitting.
+      // isSilent=true, isForceRunAfter=true passes `/S --updated --force-run`
+      // on Windows NSIS (skipping the 5-step wizard & auto-relaunching in ~2s)
+      // and triggers Squirrel.Mac / AppImage silent swap + relaunch.
       setImmediate(() => {
         try {
           console.log("Attempting to quit and install update...")
-          this.autoUpdater.quitAndInstall(false, true)
+          this.autoUpdater.quitAndInstall(true, true)
         } catch (error) {
           console.error("quitAndInstall failed:", error)
+          this.capture("app_update_failed", {
+            update_stage: "install",
+            update_trigger: "manual",
+            app_update_error: "unknown"
+          })
           // force quit as fallback
           setTimeout(() => {
             console.log("Force quitting app...")
@@ -2679,6 +2725,11 @@ class IPCHandlers {
       return this.createSuccess({ installing: true })
     } catch (error) {
       console.error("Install update failed:", error.message)
+      this.capture("app_update_failed", {
+        update_stage: "install",
+        update_trigger: "manual",
+        app_update_error: "unknown"
+      })
       return this.createError(
         "Failed to install update",
         "Please try again later"
@@ -2736,6 +2787,7 @@ class IPCHandlers {
       IPC_CHANNELS.UPDATE_CHECK,
       IPC_CHANNELS.UPDATE_DOWNLOAD,
       IPC_CHANNELS.UPDATE_INSTALL,
+      IPC_CHANNELS.UPDATE_GET_STATE,
       "update:force-security-check",
       IPC_CHANNELS.SYSTEM_HEALTH,
       IPC_CHANNELS.SYSTEM_OPEN_EXTERNAL,

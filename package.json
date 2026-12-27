@@ -60,6 +60,7 @@
   "build": {
     "appId": "com.cliply.desktop",
     "productName": "Cliply",
+    "detectUpdateChannel": false,
     "directories": {
       "output": "dist",
       "buildResources": "build"
@@ -109,9 +110,8 @@
       "gatekeeperAssess": false,
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist",
-      "identity": null,
       "signIgnore": [
-        "binaries/**/*"
+        "binaries/"
       ],
       "extendInfo": {
         "NSMicrophoneUsageDescription": "This app does not use the microphone.",

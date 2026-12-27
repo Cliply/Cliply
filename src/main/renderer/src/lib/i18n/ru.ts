@@ -574,6 +574,8 @@ export const ru: Record<Key, string> = {
   "update.readyToInstallToast": "обновление готово",
   "update.downloadedDesc":
     "установится само при выходе, или перезапустите сейчас.",
+  "update.deferredDesc":
+    "установится автоматически после завершения текущей задачи при закрытии cliply.",
   "update.installNow": "перезапустить и обновить",
   "update.checking": "проверяем обновления...",
   "update.error": "ошибка обновления",
@@ -605,6 +607,7 @@ export const ru: Record<Key, string> = {
   "update.version": "v{version}",
   "update.released": "вышла {date}",
   "update.later": "позже",
+  "update.dismiss": "скрыть",
   "update.learnWhy": "почему",
   "update.downloadFromGithub": "скачать с github",
   "update.downloadUpdate": "скачать обновление",

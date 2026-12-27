@@ -10,6 +10,11 @@ import { ModeToggle } from "@/components/ui/mode-toggle"
 import { systemApi, updaterApi } from "@/lib/api"
 import { BUY_ME_A_COFFEE_URL, DISCORD_INVITE_URL } from "@/lib/community"
 import { useT } from "@/lib/i18n"
+import {
+  hasActionableUpdate,
+  updateActions,
+  useUpdateStore
+} from "@/lib/stores/updateStore"
 import { cn } from "@/lib/utils"
 
 const MONO =
@@ -55,8 +60,12 @@ export function LandingShell({
 }: LandingShellProps) {
   const t = useT()
   const [feedbackOpen, setFeedbackOpen] = useState(false)
+  const hasUpdate = useUpdateStore(hasActionableUpdate)
 
   const handleCheckForUpdates = async () => {
+    if (updateActions.reveal()) {
+      return
+    }
     try {
       await updaterApi.checkForUpdates()
     } catch (error) {
@@ -96,6 +105,7 @@ export function LandingShell({
             },
             {
               label: t("menu.update"),
+              badge: hasUpdate,
               onClick: handleCheckForUpdates
             },
             {

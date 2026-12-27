@@ -557,6 +557,8 @@ export const en = {
   "update.readyToInstallToast": "update ready",
   "update.downloadedDesc":
     "installs automatically when you quit, or restart now.",
+  "update.deferredDesc":
+    "will install automatically when your active task finishes and you close cliply.",
   "update.installNow": "restart to update",
   "update.checking": "checking for updates...",
   "update.error": "update error",
@@ -588,6 +590,7 @@ export const en = {
   "update.version": "v{version}",
   "update.released": "released {date}",
   "update.later": "later",
+  "update.dismiss": "dismiss",
   "update.learnWhy": "learn why",
   "update.downloadFromGithub": "download from github",
   "update.downloadUpdate": "download update",

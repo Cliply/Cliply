@@ -9,7 +9,28 @@ type MenuItem = {
   label: string
   href?: string
   external?: boolean
+  badge?: boolean
   onClick?: () => void
+}
+
+function MenuLabelText({
+  label,
+  badge
+}: {
+  label: string
+  badge?: boolean
+}) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <span>{label}</span>
+      {badge && (
+        <span
+          aria-hidden="true"
+          className="size-1.5 shrink-0 rounded-full bg-cyan-500 dark:bg-cyan-400"
+        />
+      )}
+    </span>
+  )
 }
 
 interface MenuVerticalProps {
@@ -62,7 +83,7 @@ export const MenuVertical = ({
                   'Geist Mono, ui-monospace, SFMono-Regular, "SF Mono", Consolas, "Liberation Mono", Menlo, monospace'
               }}
             >
-              {item.label}
+              <MenuLabelText label={item.label} badge={item.badge} />
             </motion.a>
           ) : item.href ? (
             <Link to={item.href}>
@@ -86,7 +107,7 @@ export const MenuVertical = ({
                     'Geist Mono, ui-monospace, SFMono-Regular, "SF Mono", Consolas, "Liberation Mono", Menlo, monospace'
                 }}
               >
-                {item.label}
+                <MenuLabelText label={item.label} badge={item.badge} />
               </motion.span>
             </Link>
           ) : (
@@ -102,7 +123,7 @@ export const MenuVertical = ({
                   'Geist Mono, ui-monospace, SFMono-Regular, "SF Mono", Consolas, "Liberation Mono", Menlo, monospace'
               }}
             >
-              {item.label}
+              <MenuLabelText label={item.label} badge={item.badge} />
             </motion.span>
           )}
         </motion.div>

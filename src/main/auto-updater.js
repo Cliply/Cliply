@@ -1,13 +1,19 @@
-// the app's own updates: electron-updater orchestration, platform delivery
-// classification, direct asset links for non-self-updating installs, and
-// silent-background vs explicit-manual UX separation.
+// the app's own updates: electron-updater orchestration, runtime Developer ID
+// code-signature detection, zero-rate-limit GitHub release checks for builds
+// electron-updater cannot update in place (.deb and unsigned macOS), and
+// authoritative state snapshots for the renderer.
 
-const { app } = require("electron")
+const { execFile } = require("child_process")
+const electron = require("electron")
+const { app } = electron
 const { autoUpdater } = require("electron-updater")
+const { createHttpClient } = require("./services/ytdlp/http")
 const { APP_CONFIG } = require("./utils/constants")
 
 const GITHUB_RELEASES_BASE = "https://github.com/Cliply/Cliply/releases"
+const GITHUB_RELEASES_LATEST_URL = `${GITHUB_RELEASES_BASE}/latest`
 const SAFE_VERSION_RE = /^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$/
+const RESUME_CHECK_COOLDOWN_MS = 4 * 60 * 60 * 1000
 
 function sanitizeVersion(version) {
   if (typeof version !== "string") return null
@@ -15,20 +21,132 @@ function sanitizeVersion(version) {
   return SAFE_VERSION_RE.test(clean) ? clean : null
 }
 
+function parseSemver(version) {
+  const clean = sanitizeVersion(version)
+  if (!clean) return null
+  const [core, prerelease = ""] = clean.split("-", 2)
+  const parts = core.split(".").map((n) => Number(n))
+  if (parts.length !== 3 || parts.some((n) => !Number.isInteger(n) || n < 0)) {
+    return null
+  }
+  return {
+    major: parts[0],
+    minor: parts[1],
+    patch: parts[2],
+    prerelease: prerelease ? prerelease.split(".") : []
+  }
+}
+
+/**
+ * Strict semver comparison (>0 when a > b, <0 when a < b, 0 when equal).
+ * Stable releases rank higher than prereleases of the same major.minor.patch.
+ */
+function compareSemver(a, b) {
+  const pa = parseSemver(a)
+  const pb = parseSemver(b)
+  if (!pa || !pb) return 0
+
+  if (pa.major !== pb.major) return pa.major - pb.major
+  if (pa.minor !== pb.minor) return pa.minor - pb.minor
+  if (pa.patch !== pb.patch) return pa.patch - pb.patch
+
+  if (pa.prerelease.length === 0 && pb.prerelease.length === 0) return 0
+  if (pa.prerelease.length === 0) return 1
+  if (pb.prerelease.length === 0) return -1
+
+  const len = Math.max(pa.prerelease.length, pb.prerelease.length)
+  for (let i = 0; i < len; i++) {
+    const sa = pa.prerelease[i]
+    const sb = pb.prerelease[i]
+    if (sa === undefined) return -1
+    if (sb === undefined) return 1
+    if (sa === sb) continue
+    const na = /^\d+$/.test(sa) ? Number(sa) : null
+    const nb = /^\d+$/.test(sb) ? Number(sb) : null
+    if (na !== null && nb !== null) return na - nb
+    if (na !== null) return -1
+    if (nb !== null) return 1
+    return sa < sb ? -1 : 1
+  }
+  return 0
+}
+
+/**
+ * Detect whether a packaged macOS build carries a genuine Apple Developer ID
+ * signature (as opposed to ad-hoc `-`). Cached per process; injectable for tests.
+ *
+ * Once signed & notarized with an Apple Developer certificate, Squirrel.Mac can
+ * perform full silent background updates via Cliply-X.Y.Z-arm64-mac.zip with no
+ * manual DMG step required.
+ */
+let cachedMacCodeSigned = null
+
+async function detectMacCodeSigned({
+  platform = process.platform,
+  execPath = process.execPath,
+  isPackaged = Boolean(app && app.isPackaged),
+  execFileFn = execFile,
+  useCache = true
+} = {}) {
+  if (platform !== "darwin" || !isPackaged || !execPath) {
+    return false
+  }
+  if (useCache && cachedMacCodeSigned !== null) {
+    return cachedMacCodeSigned
+  }
+
+  const signed = await new Promise((resolve) => {
+    try {
+      execFileFn(
+        "/usr/bin/codesign",
+        ["-dv", "--verbose=2", execPath],
+        { timeout: 4000 },
+        (error, stdout = "", stderr = "") => {
+          if (error) {
+            resolve(false)
+            return
+          }
+          const output = `${stdout}\n${stderr}`
+          const isDeveloperId =
+            output.includes("Authority=Developer ID Application:") &&
+            !output.includes("Signature=adhoc")
+          resolve(isDeveloperId)
+        }
+      )
+    } catch {
+      resolve(false)
+    }
+  })
+
+  if (useCache) {
+    cachedMacCodeSigned = signed
+  }
+  return signed
+}
+
 /**
  * Decide whether the running build can swap itself in place or should offer a
  * 1-click direct package download.
  *
- * - Windows (NSIS): auto-downloads and installs in place.
+ * - Windows (NSIS): auto-downloads and silently installs in place (/S --force-run).
+ * - macOS (Developer ID signed): Squirrel.Mac auto-downloads and swaps in place.
+ * - macOS (unsigned / ad-hoc): ShipIt rejects unsigned swaps; offer direct .dmg.
  * - Linux AppImage (APPIMAGE set): auto-downloads and replaces in place.
- * - Linux .deb / system package (no APPIMAGE): owned by dpkg/root; offer .deb.
- * - macOS (unsigned Squirrel.Mac): ShipIt rejects unsigned swaps; offer .dmg.
+ * - Linux .deb / system package (no APPIMAGE): owned by dpkg/root; offer direct .deb.
  */
 function resolveUpdateDelivery({
   platform = process.platform,
-  env = process.env
+  env = process.env,
+  macCodeSigned = false
 } = {}) {
   if (platform === "darwin") {
+    if (macCodeSigned) {
+      return {
+        canAutoUpdate: true,
+        delivery: "auto",
+        manualPlatform: null
+      }
+    }
     return {
       canAutoUpdate: false,
       delivery: "manual_mac",
@@ -94,7 +212,7 @@ function buildReleaseUrls(
   const resolvedDelivery =
     delivery || resolveUpdateDelivery({ platform }).delivery
 
-  if (resolvedDelivery === "manual_mac" || platform === "darwin") {
+  if (resolvedDelivery === "manual_mac") {
     return {
       downloadUrl: `${GITHUB_RELEASES_BASE}/download/v${clean}/Cliply-${clean}-arm64.dmg`,
       releasePageUrl
@@ -113,6 +231,31 @@ function buildReleaseUrls(
     downloadUrl: releasePageUrl,
     releasePageUrl
   }
+}
+
+/**
+ * Parse a version string from GitHub's `/releases/latest` redirect Location
+ * (e.g. `https://github.com/Cliply/Cliply/releases/tag/v0.5.0` -> `"0.5.0"`).
+ */
+function parseVersionFromRedirectLocation(location) {
+  if (typeof location !== "string" || !location) return null
+  const match = location.match(/\/releases\/tag\/v?([^/?#]+)$/i)
+  if (!match) return null
+  return sanitizeVersion(decodeURIComponent(match[1]))
+}
+
+/**
+ * Lightweight zero-rate-limit check against GitHub's `/releases/latest` 302
+ * redirect. Used for Linux `.deb` installs (where electron-updater's
+ * AppImageUpdater refuses to run at all) and unsigned macOS installs.
+ */
+async function fetchLatestGithubReleaseVersion(httpClient) {
+  const client = httpClient || createHttpClient()
+  const location = await client.getRedirectLocation(GITHUB_RELEASES_LATEST_URL, {
+    timeoutMs: 15000,
+    connectTimeoutMs: 8000
+  })
+  return parseVersionFromRedirectLocation(location)
 }
 
 /**
@@ -171,6 +314,8 @@ function classifyAppUpdateError(error) {
     msg.includes("socket") ||
     msg.includes("network") ||
     msg.includes("offline") ||
+    msg.includes("could not resolve") ||
+    msg.includes("could not connect") ||
     msg.includes("502") ||
     msg.includes("503") ||
     msg.includes("504")
@@ -202,23 +347,11 @@ async function checkForUpdatesWithRetry(
   maxRetries = APP_CONFIG.UPDATE_CONFIG.MAX_CHECK_RETRIES,
   updater = autoUpdater
 ) {
-  for (let attempt = 1; attempt <= maxRetries; attempt++) {
-    try {
-      return await updater.checkForUpdates()
-    } catch (error) {
-      if (isMissingReleaseFeedError(error)) {
-        throw error
-      }
-      console.error(`Update check attempt ${attempt} failed:`, error.message)
-
-      if (attempt === maxRetries) {
-        throw error
-      }
-
-      const delay = Math.min(1000 * Math.pow(2, attempt - 1), 10000)
-      await new Promise((resolve) => setTimeout(resolve, delay))
-    }
-  }
+  return runWithRetry(maxRetries, () => updater.checkForUpdates(), {
+    baseDelayMs: 1000,
+    exponential: true,
+    label: "Update check"
+  })
 }
 
 // retry logic for update downloads
@@ -226,22 +359,54 @@ async function downloadUpdateWithRetry(
   maxRetries = APP_CONFIG.UPDATE_CONFIG.MAX_DOWNLOAD_RETRIES,
   updater = autoUpdater
 ) {
+  return runWithRetry(maxRetries, () => updater.downloadUpdate(), {
+    baseDelayMs: 2000,
+    exponential: false,
+    label: "Update download"
+  })
+}
+
+async function runWithRetry(
+  maxRetries,
+  operation,
+  { baseDelayMs, exponential, label }
+) {
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     try {
-      return await updater.downloadUpdate()
+      return await operation()
     } catch (error) {
-      console.error(
-        `Update download attempt ${attempt} failed:`,
-        error.message
-      )
+      if (isMissingReleaseFeedError(error)) {
+        throw error
+      }
+      console.error(`${label} attempt ${attempt} failed:`, error.message)
 
       if (attempt === maxRetries) {
         throw error
       }
 
-      const delay = 2000 * attempt
+      const delay = exponential
+        ? Math.min(baseDelayMs * Math.pow(2, attempt - 1), 10000)
+        : baseDelayMs * attempt
       await new Promise((resolve) => setTimeout(resolve, delay))
     }
+  }
+}
+
+function readCurrentAppVersion(cliplyApp) {
+  if (cliplyApp && typeof cliplyApp.version === "string") {
+    return cliplyApp.version
+  }
+  if (app && typeof app.getVersion === "function") {
+    try {
+      return app.getVersion()
+    } catch {
+      // fall through
+    }
+  }
+  try {
+    return require("../../package.json").version
+  } catch {
+    return "0.0.0"
   }
 }
 
@@ -252,8 +417,15 @@ function createAppUpdaterController(
     platform = process.platform,
     arch = process.arch,
     env = process.env,
+    currentVersion,
+    macCodeSigned,
+    detectMacSignedFn = detectMacCodeSigned,
+    httpClient = null,
+    useDirectGithubCheckForManual = Boolean(httpClient),
     maxCheckRetries = APP_CONFIG.UPDATE_CONFIG.MAX_CHECK_RETRIES,
-    maxDownloadRetries = APP_CONFIG.UPDATE_CONFIG.MAX_DOWNLOAD_RETRIES
+    maxDownloadRetries = APP_CONFIG.UPDATE_CONFIG.MAX_DOWNLOAD_RETRIES,
+    nowFn = () => Date.now(),
+    resumeCooldownMs = RESUME_CHECK_COOLDOWN_MS
   } = {}
 ) {
   const state = {
@@ -261,10 +433,33 @@ function createAppUpdaterController(
     downloadTrigger: "startup",
     manualRequested: false,
     userVisibleDownload: false,
+    lastCheckAt: 0,
     inFlightCheck: null,
     inFlightDownload: null,
-    reportedAvailableVersions: new Set()
+    macCodeSigned: typeof macCodeSigned === "boolean" ? macCodeSigned : null,
+    reportedAvailableVersions: new Set(),
+    snapshot: {
+      phase: "idle",
+      info: null,
+      progress: null,
+      error: null,
+      manual: false
+    }
   }
+
+  const resolveMacSigned = async () => {
+    if (platform !== "darwin") return false
+    if (typeof state.macCodeSigned === "boolean") return state.macCodeSigned
+    state.macCodeSigned = Boolean(await detectMacSignedFn({ platform }))
+    return state.macCodeSigned
+  }
+
+  const getDeliverySync = () =>
+    resolveUpdateDelivery({
+      platform,
+      env,
+      macCodeSigned: Boolean(state.macCodeSigned)
+    })
 
   const sendToRenderer = (channel, payload) => {
     const win = cliplyApp && cliplyApp.mainWindow
@@ -285,26 +480,12 @@ function createAppUpdaterController(
     }
   }
 
-  // Configure electron-updater without clobbering its checkForUpdatesAndNotify method
-  updater.autoDownload = false
-  updater.autoInstallOnAppQuit = false
-  updater.verifyUpdateCodeSignature = false
-
-  updater.on("checking-for-update", () => {
-    if (state.manualRequested) {
-      sendToRenderer("update:checking")
-    }
-  })
-
-  updater.on("update-available", (info = {}) => {
+  const handleAvailableRelease = (info = {}) => {
     const wasManual = state.manualRequested
     const trigger = state.activeTrigger
     state.manualRequested = false
 
-    const { canAutoUpdate, delivery, manualPlatform } = resolveUpdateDelivery({
-      platform,
-      env
-    })
+    const { canAutoUpdate, delivery, manualPlatform } = getDeliverySync()
     const { downloadUrl, releasePageUrl } = buildReleaseUrls(info.version, {
       platform,
       arch,
@@ -322,7 +503,7 @@ function createAppUpdaterController(
     }
 
     if (!canAutoUpdate) {
-      sendToRenderer("update:available", {
+      const payload = {
         version: info.version,
         releaseNotes: info.releaseNotes,
         releaseDate: info.releaseDate,
@@ -332,14 +513,22 @@ function createAppUpdaterController(
         downloadUrl,
         releasePageUrl,
         manual: wasManual
-      })
+      }
+      state.snapshot = {
+        phase: "manual_available",
+        info: payload,
+        progress: null,
+        error: null,
+        manual: wasManual
+      }
+      sendToRenderer("update:available", payload)
       return
     }
 
     state.downloadTrigger = trigger
     state.userVisibleDownload = wasManual
 
-    sendToRenderer("update:available", {
+    const payload = {
       version: info.version,
       releaseNotes: info.releaseNotes,
       releaseDate: info.releaseDate,
@@ -348,32 +537,130 @@ function createAppUpdaterController(
       downloadUrl,
       releasePageUrl,
       manual: wasManual
-    })
+    }
+
+    // Do not downgrade an already-downloaded update back to downloading
+    if (
+      state.snapshot.phase === "ready_to_install" &&
+      state.snapshot.info &&
+      sanitizeVersion(state.snapshot.info.version) === cleanVersion
+    ) {
+      sendToRenderer("update:downloaded", {
+        ...state.snapshot.info,
+        manual: wasManual
+      })
+      return
+    }
+
+    state.snapshot = {
+      phase: "downloading",
+      info: payload,
+      progress: state.snapshot.progress,
+      error: null,
+      manual: wasManual
+    }
+
+    sendToRenderer("update:available", payload)
 
     void controller.download({ manual: wasManual }).catch(() => {
       // handled inside controller.download()
     })
-  })
+  }
 
-  updater.on("update-not-available", () => {
+  const handleNotAvailable = () => {
+    if (
+      state.snapshot.phase !== "ready_to_install" &&
+      state.snapshot.phase !== "manual_available"
+    ) {
+      state.snapshot = {
+        phase: "idle",
+        info: null,
+        progress: null,
+        error: null,
+        manual: false
+      }
+    }
     if (state.manualRequested) {
       state.manualRequested = false
       sendToRenderer("update:not-available")
     }
+  }
+
+  // Configure electron-updater without clobbering checkForUpdatesAndNotify.
+  // Keep autoInstallOnAppQuit armed from the start (safe while autoDownload is
+  // false) so both NsisUpdater/AppImageUpdater and Squirrel.Mac arm quit hooks.
+  updater.autoDownload = false
+  updater.autoInstallOnAppQuit = true
+  updater.verifyUpdateCodeSignature = false
+
+  updater.on("checking-for-update", () => {
+    if (state.manualRequested) {
+      sendToRenderer("update:checking")
+    }
+  })
+
+  updater.on("update-available", (info = {}) => {
+    handleAvailableRelease(info)
+  })
+
+  updater.on("update-not-available", () => {
+    handleNotAvailable()
   })
 
   updater.on("download-progress", (progress = {}) => {
-    sendToRenderer("update:download-progress", {
+    const formatted = {
       percent: Math.round(progress.percent || 0),
       bytesPerSecond: progress.bytesPerSecond,
       total: progress.total,
       transferred: progress.transferred
-    })
+    }
+    if (state.snapshot.phase !== "ready_to_install") {
+      state.snapshot = {
+        ...state.snapshot,
+        phase: "downloading",
+        progress: formatted
+      }
+    }
+    sendToRenderer("update:download-progress", formatted)
   })
 
-  updater.on("update-downloaded", (info = {}) => {
+  updater.on("update-downloaded", async (info = {}) => {
     updater.autoInstallOnAppQuit = true
+    const wasManual = Boolean(state.userVisibleDownload)
     state.userVisibleDownload = false
+
+    // On signed macOS, electron-updater's MacUpdater emits "update-downloaded"
+    // right before native Squirrel.Mac streams and unzips the archive from its
+    // localhost proxy. Wait until nativeUpdater finishes staging ShipIt so an
+    // immediate close or restart never kills the proxy mid-unzip.
+    if (
+      platform === "darwin" &&
+      updater.nativeUpdater &&
+      typeof updater.nativeUpdater.once === "function" &&
+      updater.squirrelDownloadedUpdate === false
+    ) {
+      const staged = await new Promise((resolve) => {
+        const cleanup = () => {
+          if (typeof updater.nativeUpdater.removeListener === "function") {
+            updater.nativeUpdater.removeListener("update-downloaded", onReady)
+            updater.nativeUpdater.removeListener("error", onError)
+          }
+        }
+        const onReady = () => {
+          cleanup()
+          resolve(true)
+        }
+        const onError = () => {
+          cleanup()
+          resolve(false)
+        }
+        updater.nativeUpdater.once("update-downloaded", onReady)
+        updater.nativeUpdater.once("error", onError)
+      })
+      if (!staged) {
+        return
+      }
+    }
 
     const { releasePageUrl } = buildReleaseUrls(info.version, {
       platform,
@@ -388,17 +675,26 @@ function createAppUpdaterController(
       })
     }
 
-    sendToRenderer("update:downloaded", {
+    const payload = {
       version: info.version,
       autoInstallOnQuit: true,
       delivery: "auto",
-      releasePageUrl
-    })
+      releasePageUrl,
+      manual: wasManual
+    }
+    state.snapshot = {
+      phase: "ready_to_install",
+      info: payload,
+      progress: null,
+      error: null,
+      manual: wasManual
+    }
+    sendToRenderer("update:downloaded", payload)
   })
 
-  // Note: electron-updater emits "error" before rejecting checkForUpdates() /
-  // downloadUpdate(). Swallowing transient retry errors here and reporting once
-  // after check() / download() settles avoids duplicate toasts & analytics.
+  // electron-updater emits "error" before rejecting checkForUpdates() /
+  // downloadUpdate(). Reporting once when check() / download() settles avoids
+  // duplicate toasts & duplicate analytics during retry backoff.
   updater.on("error", (error) => {
     console.warn(
       "Auto-updater event warning:",
@@ -406,8 +702,33 @@ function createAppUpdaterController(
     )
   })
 
+  const checkViaGithubRedirect = async () => {
+    if (state.manualRequested) {
+      sendToRenderer("update:checking")
+    }
+    const latestVersion = await fetchLatestGithubReleaseVersion(httpClient)
+    const installedVersion = currentVersion || readCurrentAppVersion(cliplyApp)
+    if (latestVersion && compareSemver(latestVersion, installedVersion) > 0) {
+      handleAvailableRelease({ version: latestVersion })
+    } else {
+      handleNotAvailable()
+    }
+  }
+
   const controller = {
     state,
+
+    getState() {
+      return {
+        phase: state.snapshot.phase,
+        info: state.snapshot.info ? { ...state.snapshot.info } : null,
+        progress: state.snapshot.progress
+          ? { ...state.snapshot.progress }
+          : null,
+        error: state.snapshot.error,
+        manual: state.snapshot.manual
+      }
+    },
 
     async check({ manual = false, trigger } = {}) {
       const resolvedTrigger = manual ? "manual" : trigger || "startup"
@@ -423,13 +744,41 @@ function createAppUpdaterController(
 
       state.activeTrigger = resolvedTrigger
       state.manualRequested = Boolean(manual)
+      state.lastCheckAt = nowFn()
 
       const run = (async () => {
         try {
-          await checkForUpdatesWithRetry(
-            manual ? 1 : maxCheckRetries,
-            updater
-          )
+          const isMacSigned = await resolveMacSigned()
+          const { delivery } = resolveUpdateDelivery({
+            platform,
+            env,
+            macCodeSigned: isMacSigned
+          })
+
+          // On Linux .deb, electron-updater's AppImageUpdater.isUpdaterActive()
+          // returns false and skips checking altogether. Use our lightweight
+          // zero-rate-limit GitHub redirect check for .deb (and for manual_mac
+          // whenever a direct httpClient is configured).
+          const shouldCheckViaGithub =
+            delivery === "manual_deb" ||
+            (delivery === "manual_mac" && useDirectGithubCheckForManual)
+
+          if (shouldCheckViaGithub) {
+            await runWithRetry(
+              manual ? 1 : maxCheckRetries,
+              checkViaGithubRedirect,
+              {
+                baseDelayMs: 1000,
+                exponential: true,
+                label: "GitHub release check"
+              }
+            )
+          } else {
+            await checkForUpdatesWithRetry(
+              manual ? 1 : maxCheckRetries,
+              updater
+            )
+          }
         } catch (error) {
           const wasManual = state.manualRequested
           state.manualRequested = false
@@ -448,9 +797,18 @@ function createAppUpdaterController(
           })
 
           if (wasManual) {
-            sendToRenderer("update:error", {
-              message: userFacingUpdateError(error)
-            })
+            const message = userFacingUpdateError(error)
+            if (
+              state.snapshot.phase !== "ready_to_install" &&
+              state.snapshot.phase !== "manual_available"
+            ) {
+              state.snapshot = {
+                ...state.snapshot,
+                phase: "error",
+                error: message
+              }
+            }
+            sendToRenderer("update:error", { message })
           }
         } finally {
           state.inFlightCheck = null
@@ -482,10 +840,18 @@ function createAppUpdaterController(
             app_update_error: classifyAppUpdateError(error)
           })
 
+          const message = userFacingUpdateError(error)
+          if (state.snapshot.phase === "downloading") {
+            state.snapshot = {
+              ...state.snapshot,
+              phase: "idle",
+              progress: null,
+              error: shouldNotify ? message : null
+            }
+          }
+
           if (shouldNotify) {
-            sendToRenderer("update:error", {
-              message: userFacingUpdateError(error)
-            })
+            sendToRenderer("update:error", { message })
           }
           throw error
         } finally {
@@ -495,6 +861,26 @@ function createAppUpdaterController(
 
       state.inFlightDownload = run
       return run
+    },
+
+    handleSystemResume() {
+      if (cliplyApp && (cliplyApp.isQuitting || cliplyApp.hasShutDown)) {
+        return null
+      }
+      if (
+        state.snapshot.phase === "ready_to_install" ||
+        state.inFlightCheck ||
+        state.inFlightDownload
+      ) {
+        return null
+      }
+      if (
+        state.lastCheckAt > 0 &&
+        nowFn() - state.lastCheckAt < resumeCooldownMs
+      ) {
+        return null
+      }
+      return controller.check({ manual: false, trigger: "periodic" })
     }
   }
 
@@ -509,7 +895,10 @@ function setupAutoUpdater(cliplyApp, options = {}) {
     }
     cliplyApp._autoUpdaterInitialized = true
 
-    const controller = createAppUpdaterController(cliplyApp, options)
+    const controller = createAppUpdaterController(cliplyApp, {
+      useDirectGithubCheckForManual: true,
+      ...options
+    })
     cliplyApp.updaterController = controller
     if (cliplyApp.ipcHandlers) {
       cliplyApp.ipcHandlers.updaterController = controller
@@ -520,13 +909,14 @@ function setupAutoUpdater(cliplyApp, options = {}) {
     app.whenReady().then(() => {
       if (cliplyApp.isQuitting || cliplyApp.hasShutDown) return
 
-      // Check on every production launch after a short settle delay (silent in background)
       cliplyApp.startupUpdateTimer = setTimeout(() => {
         cliplyApp.startupUpdateTimer = null
         if (!cliplyApp.isQuitting && !isDev) {
-          controller.check({ manual: false, trigger: "startup" }).catch((error) => {
-            console.error("Startup update check failed:", error)
-          })
+          controller
+            .check({ manual: false, trigger: "startup" })
+            .catch((error) => {
+              console.error("Startup update check failed:", error)
+            })
         }
       }, 3000)
       if (typeof cliplyApp.startupUpdateTimer.unref === "function") {
@@ -534,6 +924,18 @@ function setupAutoUpdater(cliplyApp, options = {}) {
       }
 
       cliplyApp.setupPeriodicUpdateChecks()
+
+      const { powerMonitor } = electron
+      if (powerMonitor && typeof powerMonitor.on === "function") {
+        cliplyApp.resumeUpdateHandler = () => {
+          if (!cliplyApp.isQuitting && !isDev) {
+            Promise.resolve(controller.handleSystemResume()).catch((error) => {
+              console.error("Resume update check failed:", error)
+            })
+          }
+        }
+        powerMonitor.on("resume", cliplyApp.resumeUpdateHandler)
+      }
     })
 
     return controller
@@ -552,9 +954,6 @@ function setupPeriodicUpdateChecks(cliplyApp) {
     clearInterval(cliplyApp.periodicUpdateTimer)
   }
 
-  // unref'd like every other timer here: a 12-hour interval is the longest
-  // lived handle in the process, and an armed one is on its own enough to
-  // hold the event loop open long after there is anything left to do
   cliplyApp.periodicUpdateTimer = setInterval(() => {
     if (!cliplyApp.isQuitting && !isDev) {
       const runCheck = cliplyApp.updaterController
@@ -581,6 +980,10 @@ module.exports = {
   downloadUpdateWithRetry,
   setupPeriodicUpdateChecks,
   resolveUpdateDelivery,
+  detectMacCodeSigned,
+  compareSemver,
+  parseVersionFromRedirectLocation,
+  fetchLatestGithubReleaseVersion,
   buildReleaseUrls,
   isMissingReleaseFeedError,
   classifyAppUpdateError
