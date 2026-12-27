@@ -55,13 +55,33 @@ jobs:
         env:
           CSC_LINK: ${{ secrets.MACOS_CERT_P12 }}
           CSC_KEY_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          RAW_APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          RAW_APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          RAW_APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          RAW_APPLE_ID: ${{ secrets.APPLE_ID }}
+          RAW_APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          RAW_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           if [ -n "$CSC_LINK" ] && [ -n "$CSC_KEY_PASSWORD" ]; then
-            echo "Apple Developer ID certificate configured — signing & notarizing macOS release..."
+            echo "Apple Developer ID certificate configured — signing macOS release..."
             export CSC_IDENTITY_AUTO_DISCOVERY=true
+
+            if [ -n "$RAW_APPLE_API_KEY_P8" ] && [ -n "$RAW_APPLE_API_KEY_ID" ] && [ -n "$RAW_APPLE_API_ISSUER" ]; then
+              echo "App Store Connect API key configured — enabling notarytool notarization..."
+              KEY_PATH="$RUNNER_TEMP/AuthKey_${RAW_APPLE_API_KEY_ID}.p8"
+              printf '%s' "$RAW_APPLE_API_KEY_P8" | base64 --decode > "$KEY_PATH"
+              chmod 600 "$KEY_PATH"
+              export APPLE_API_KEY="$KEY_PATH"
+              export APPLE_API_KEY_ID="$RAW_APPLE_API_KEY_ID"
+              export APPLE_API_ISSUER="$RAW_APPLE_API_ISSUER"
+            elif [ -n "$RAW_APPLE_ID" ] && [ -n "$RAW_APPLE_APP_SPECIFIC_PASSWORD" ] && [ -n "$RAW_APPLE_TEAM_ID" ]; then
+              echo "Apple ID app-specific password configured — enabling notarytool notarization..."
+              export APPLE_ID="$RAW_APPLE_ID"
+              export APPLE_APP_SPECIFIC_PASSWORD="$RAW_APPLE_APP_SPECIFIC_PASSWORD"
+              export APPLE_TEAM_ID="$RAW_APPLE_TEAM_ID"
+            else
+              echo "::warning::Signing certificate is set, but notarization credentials are incomplete — skipping notarization."
+            fi
           else
             echo "::notice::MACOS_CERT_P12 secret not set — building ad-hoc unsigned macOS release."
             export CSC_IDENTITY_AUTO_DISCOVERY=false
