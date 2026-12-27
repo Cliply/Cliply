@@ -59,21 +59,13 @@ and [ffprobe build and source records](third-party/ffprobe/README.md).
 
 ### get it
 
-grab it from [releases](https://github.com/Cliply/Cliply/releases/latest), or [cliply.space](https://cliply.space/downloads) if you'd rather just click a button. windows gets an `.exe` installer, macos a `.dmg` for apple silicon. intel macs aren't currently supported. linux x64 packaging is prepared for the next release: an AppImage and a `.deb` for ubuntu/debian systems. linux downloads become available when those files appear on the release page.
+grab it from [releases](https://github.com/Cliply/Cliply/releases/latest), or [cliply.space](https://cliply.space/downloads) if you'd rather just click a button. windows gets an `.exe` installer, macos gets an apple-signed and notarized `.dmg` for apple silicon (intel macs aren't currently supported), and linux x64 gets both an `.AppImage` and a `.deb` for ubuntu/debian systems.
 
 on macos (apple silicon), you can also install via [homebrew](https://github.com/Cliply/homebrew-tap):
 
 ```bash
 brew install --cask cliply/tap/cliply
 ```
-
-the first launch on macos shows a warning that says the app can't be checked for malicious software. that's gatekeeper, and it isn't about cliply specifically. apple only stops showing it once the app is signed with a paid developer certificate, and cliply doesn't make any money. so for now, this clears it:
-
-```bash
-sudo xattr -rd com.apple.quarantine /Applications/Cliply.app
-```
-
-all that does is drop the "downloaded from the internet" flag. only ever run it on something you actually trust, like a release off this page.
 
 ### setup
 
@@ -112,7 +104,7 @@ the Build Release workflow generates notes before publishing: short installation
 
 ### support
 
-cliply is free and it's staying that way. if you'd like to help it along you can [sponsor it](https://github.com/sponsors/devansh1401) or [buy me a coffee](https://buymeacoffee.com/itssdevk), and that's also what would pay for the macos certificate.
+cliply is free and it's staying that way. if you'd like to help it along you can [sponsor it](https://github.com/sponsors/devansh1401) or [buy me a coffee](https://buymeacoffee.com/itssdevk).
 
 ### license
 
