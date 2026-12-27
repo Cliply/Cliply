@@ -2,6 +2,8 @@
 /dist
 /build/*
 !/build/entitlements.mac.plist
+!/build/background.png
+!/build/background@2x.png
 /release
 # Note: Keep package-lock.json, yarn.lock, pnpm-lock.yaml for reproducible builds
 /bun.lockb

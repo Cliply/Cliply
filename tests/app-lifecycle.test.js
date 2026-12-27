@@ -1645,6 +1645,44 @@ describe("quitting", () => {
     }
   })
 
+  it("offers to move Cliply out of a mounted /Volumes DMG on macOS so Squirrel.Mac can auto-update", async () => {
+    const originalPlatform = Object.getOwnPropertyDescriptor(process, "platform")
+    const originalCi = process.env.CI
+    delete process.env.CI
+    Object.defineProperty(process, "platform", { value: "darwin" })
+    mockElectron.app.isPackaged = true
+    mockElectron.app.isInApplicationsFolder = jest.fn(() => false)
+    mockElectron.app.moveToApplicationsFolder = jest.fn(() => true)
+    mockElectron.dialog.showMessageBox.mockResolvedValueOnce({ response: 0 })
+
+    try {
+      // Non-DMG path is untouched
+      expect(
+        await app.promptMoveToApplicationsIfRunningFromDmg(
+          "/Users/test/Downloads/Cliply.app/Contents/MacOS/Cliply"
+        )
+      ).toBe(false)
+      expect(mockElectron.dialog.showMessageBox).not.toHaveBeenCalled()
+
+      // Mounted read-only DMG path prompts and moves on confirmation
+      expect(
+        await app.promptMoveToApplicationsIfRunningFromDmg(
+          "/Volumes/Cliply/Cliply.app/Contents/MacOS/Cliply"
+        )
+      ).toBe(true)
+      expect(mockElectron.dialog.showMessageBox).toHaveBeenCalledTimes(1)
+      expect(mockElectron.app.moveToApplicationsFolder).toHaveBeenCalledTimes(1)
+    } finally {
+      if (originalCi !== undefined) process.env.CI = originalCi
+      delete mockElectron.app.isPackaged
+      delete mockElectron.app.isInApplicationsFolder
+      delete mockElectron.app.moveToApplicationsFolder
+      if (originalPlatform) {
+        Object.defineProperty(process, "platform", originalPlatform)
+      }
+    }
+  })
+
   it("drains when an update is installing, and only skips the teardown", async () => {
     // installing an update is still a quit, and it is the quit whose last
     // events matter most: it is the boundary between two versions, which is
