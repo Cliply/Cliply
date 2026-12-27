@@ -28,9 +28,27 @@ function updateHomebrewCaskContent(content, { version, sha256 }) {
     throw new Error("Could not find sha256 field in Homebrew cask")
   }
 
-  return content
+  let next = content
     .replace(versionPattern, `$1"${cleanVersion}"`)
     .replace(shaPattern, `$1"${cleanSha}"`)
+
+  // Strip obsolete unsigned-app Gatekeeper / com.apple.quarantine caveats now
+  // that macOS releases are Developer ID signed, notarized, and stapled.
+  next = next.replace(
+    /\n[ \t]*caveats <<~EOS[\s\S]*?com\.apple\.quarantine[\s\S]*?\n[ \t]*EOS[ \t]*(?=\n)/g,
+    ""
+  )
+
+  // Declare auto_updates true so `brew upgrade` knows Cliply updates itself via Squirrel.Mac.
+  if (!/^\s*auto_updates\s+true\b/m.test(next)) {
+    if (/^([ \t]*)depends_on\b/m.test(next)) {
+      next = next.replace(/^([ \t]*)(depends_on\b)/m, "$1auto_updates true\n$1$2")
+    } else if (/^([ \t]*)app\s+"Cliply\.app"/m.test(next)) {
+      next = next.replace(/^([ \t]*)(app\s+"Cliply\.app")/m, "$1auto_updates true\n\n$1$2")
+    }
+  }
+
+  return next
 }
 
 function updateHomebrewCaskFile(filePath, { version, sha256 }) {

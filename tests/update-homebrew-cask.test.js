@@ -13,6 +13,17 @@ const SAMPLE_CASK = `cask "cliply" do
   sha256 "3f5a8bc2285d3ed3c00b1d3d6c07fd342d6787e6ec78dade8b805f25c0418e9a"
 
   url "https://github.com/Cliply/Cliply/releases/download/v#{version}/Cliply-#{version}-#{arch}.dmg"
+
+  depends_on arch: :arm64
+  depends_on macos: ">= :ventura"
+
+  app "Cliply.app"
+
+  caveats <<~EOS
+    Cliply is not signed with an Apple Developer certificate yet.
+    If macOS blocks the first launch with a Gatekeeper warning, clear the quarantine attribute once:
+      xattr -rd com.apple.quarantine /Applications/Cliply.app
+  EOS
 end
 `
 
@@ -30,6 +41,9 @@ describe("update-homebrew-cask", () => {
     expect(result).toContain(
       'url "https://github.com/Cliply/Cliply/releases/download/v#{version}/Cliply-#{version}-#{arch}.dmg"'
     )
+    expect(result).toContain("  auto_updates true\n  depends_on arch: :arm64")
+    expect(result).not.toContain("com.apple.quarantine")
+    expect(result).not.toContain("caveats")
   })
 
   test("rejects invalid version or sha256", () => {

@@ -55,7 +55,8 @@ test("rebuilding a tagged release keeps the previous version and includes direct
   const notes = generate()
 
   expect(notes.indexOf("## Installation")).toBe(0)
-  expect(notes.indexOf("## What's changed")).toBeGreaterThan(notes.indexOf("sudo xattr"))
+  expect(notes.indexOf("## What's changed")).toBeGreaterThan(notes.indexOf("signed and notarized by Apple"))
+  expect(notes).not.toContain("sudo xattr")
   expect(notes.indexOf("<details>")).toBeGreaterThan(notes.indexOf("## What's changed"))
   expect(notes).toContain("Commit details (1)")
   expect(notes).toContain(`fix: direct download recovery ([${change.slice(0, 7)}]`)
