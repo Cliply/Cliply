@@ -62,7 +62,7 @@ async function runUI({ window, service, userData, app }) {
     throw new Error(`Integration condition timed out: ${expression}`)
   }
   const click = (label) =>
-    js(`(()=>{const e=Array.from(document.querySelectorAll('button,a,[role="tab"]')).find(e=>(e.getAttribute('aria-label')||e.textContent.trim())===${JSON.stringify(label)});if(!e)throw Error('Missing control: '+${JSON.stringify(label)});e.click()})()`)
+    js(`(()=>{const target=${JSON.stringify(label.toLowerCase())};const e=Array.from(document.querySelectorAll('button,a,[role="tab"]')).find(e=>((e.getAttribute('aria-label')||e.textContent.trim()).toLowerCase())===target);if(!e)throw Error('Missing control: '+${JSON.stringify(label)});e.click()})()`)
 
   const sourcePath = path.join(userData, "session.mp4")
   const sourceHash = createHash("sha256").update(fs.readFileSync(sourcePath)).digest("hex")
@@ -77,12 +77,12 @@ async function runUI({ window, service, userData, app }) {
     assert.equal(decoded.status, 0, `Decode verification failed for ${path.basename(filePath)}: ${decoded.stderr}`)
   }
 
-  // 1. Switch to Formatter via DockNav, then open H.264+AAC MP4 via UI button -> verify preview & Smart Copy MP4
+  // 1. Switch to Formatter via WorkspaceDock, then open H.264+AAC MP4 via UI button -> verify preview & Smart Copy MP4
   service.selectFile = async () => sourcePath
   const openBegan = performance.now()
-  await click("Format")
-  await wait("document.querySelector('h1')?.textContent.includes('Local Media Formatter') && Array.from(document.querySelectorAll('button')).some(e=>(e.getAttribute('aria-label')||e.textContent.trim())==='Format local file')")
-  await click("Format local file")
+  await click("format")
+  await wait("document.querySelector('h1')?.textContent.toLowerCase().includes('local media formatter') && Array.from(document.querySelectorAll('button')).some(e=>((e.getAttribute('aria-label')||e.textContent.trim()).toLowerCase())==='format local file')")
+  await click("format local file")
   await wait("document.querySelector('main')?.textContent.includes('session.mp4')")
   facts.openMs = performance.now() - openBegan
   const sourceId = service.source.dto.sourceId
@@ -90,8 +90,8 @@ async function runUI({ window, service, userData, app }) {
 
   // Smart copy / muted export via IPC-backed UI button
   service.exports.selectDestination = async () => path.join(userData, "smart-copy.mp4")
-  await click("Export MP4")
-  await wait("document.body.textContent.includes('Saved') && document.body.textContent.includes('smart-copy.mp4')")
+  await click("export mp4")
+  await wait("document.body.textContent.toLowerCase().includes('saved') && document.body.textContent.includes('smart-copy.mp4')")
   assert.equal(service.exports.job.state, "completed")
   assertDecodes(path.join(userData, "smart-copy.mp4"))
   facts.outputBytes["smart-copy.mp4"] = fs.statSync(path.join(userData, "smart-copy.mp4")).size
@@ -133,11 +133,11 @@ async function runUI({ window, service, userData, app }) {
 
   // 5. Open WebM (VP9 + Opus) and transcode to Universal H.264 + AAC MP4 (hardware-accelerated when available)
   service.selectFile = async () => path.join(userData, "vp9-opus.webm")
-  await click("Change file")
+  await click("change file")
   await wait("document.querySelector('main')?.textContent.includes('vp9-opus.webm')")
   service.exports.selectDestination = async () => path.join(userData, "universal-from-webm.mp4")
-  await click("Export MP4")
-  await wait("document.body.textContent.includes('Saved') && document.body.textContent.includes('universal-from-webm.mp4')")
+  await click("export mp4")
+  await wait("document.body.textContent.toLowerCase().includes('saved') && document.body.textContent.includes('universal-from-webm.mp4')")
   assert.equal(service.exports.job.state, "completed")
   assertDecodes(path.join(userData, "universal-from-webm.mp4"))
   facts.hardwareModeUsed = service.exports.job.mode
@@ -155,31 +155,31 @@ async function runUI({ window, service, userData, app }) {
   })
   for (let i = 0; i < 100 && service.exports.job.state !== "running"; i++) await delay(20)
   assert.equal(service.exports.job.state, "running")
-  await click("Download")
-  await wait("document.querySelector('aside')?.textContent.includes('Stop')")
-  await click("Stop")
-  await wait("document.querySelector('aside')?.textContent.includes('Export cancelled')")
+  await click("download")
+  await wait("document.querySelector('aside')?.textContent.toLowerCase().includes('stop')")
+  await click("stop")
+  await wait("document.querySelector('aside')?.textContent.toLowerCase().includes('export cancelled')")
   assert.equal(service.exports.job.state, "cancelled")
   assert.equal(service.exports.active, null)
   assert(!fs.existsSync(path.join(userData, "cancelled.mp4")))
   service.exports.runProcess = normalProcess
-  await click("Return to formatter")
-  await wait("document.querySelector('h1')?.textContent.includes('Local Media Formatter')")
+  await click("return to formatter")
+  await wait("document.querySelector('h1')?.textContent.toLowerCase().includes('local media formatter')")
 
   // 7. Invalid file preserves open source; 512 MiB sparse audio opens cleanly
   const webmSourceId = service.source.dto.sourceId
   service.selectFile = async () => path.join(userData, "invalid.mp4")
-  await click("Change file")
+  await click("change file")
   await wait("!!document.querySelector('[role=alert]')")
   assert.equal(service.source.dto.sourceId, webmSourceId)
 
   service.selectFile = async () => path.join(userData, "large.wav")
-  await click("Change file")
+  await click("change file")
   await wait("document.querySelector('main')?.textContent.includes('large.wav')")
   assert(service.source.dto.bytes > 512 * 1024 * 1024)
 
   // Close & verify zero leaked temp dirs and untouched original
-  await click("Close file")
+  await click("close file")
   await wait("!document.querySelector('video,audio')")
   assert.equal(service.source, null)
   assert.equal(service.pending, null)

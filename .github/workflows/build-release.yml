@@ -36,6 +36,8 @@ jobs:
         run: node scripts/fetch-helpers.js --platform darwin-arm64
 
       - run: npm ci
+      - name: Install Electron runtime
+        run: npx --no-install install-electron --no
       - run: npm run install:renderer
       - run: npm run build:renderer
 
@@ -119,6 +121,8 @@ jobs:
         run: node scripts/fetch-helpers.js --platform win32-x64
 
       - run: npm ci
+      - name: Install Electron runtime
+        run: npx --no-install install-electron --no
       - run: npm run install:renderer
       - run: npm run build:renderer
 
@@ -163,6 +167,8 @@ jobs:
           cache: 'npm'
 
       - run: npm ci
+      - name: Install Electron runtime
+        run: npx --no-install install-electron --no
       - run: npm run install:renderer
       - run: npm run build:renderer
 

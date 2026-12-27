@@ -28,16 +28,16 @@ async function run({ window, service, userData, cliplyApp }) {
     }
     throw new Error(`Preview smoke condition timed out: ${expression}`)
   }
-  const click = (label) => js(`Array.from(document.querySelectorAll('button,a')).find(e => (e.getAttribute('aria-label') || e.textContent.trim()) === ${JSON.stringify(label)})?.click()`)
+  const click = (label) => js(`Array.from(document.querySelectorAll('button,a,[role="tab"]')).find(e => ((e.getAttribute('aria-label') || e.textContent.trim()).toLowerCase()) === ${JSON.stringify(label.toLowerCase())})?.click()`)
   const facts = { platform: process.platform, arch: process.arch, electron: process.versions.electron, playback: [] }
   assert.equal(wc.getLastWebPreferences().webSecurity, true)
   assert.equal(wc.getLastWebPreferences().sandbox, true)
-  await click("Format")
-  await wait("document.querySelector('h1')?.textContent.includes('Local Media Formatter') && Array.from(document.querySelectorAll('button')).some(e=>(e.getAttribute('aria-label')||e.textContent.trim())==='Format local file')")
+  await click("format")
+  await wait("document.querySelector('h1')?.textContent.toLowerCase().includes('local media formatter') && Array.from(document.querySelectorAll('button')).some(e=>((e.getAttribute('aria-label')||e.textContent.trim()).toLowerCase())==='format local file')")
   for (const [filename, element] of [["preview.mp4", "video"], ["preview.wav", "audio"], ["preview.mp4", "video"]]) {
     service.selectFile = async () => path.join(userData, filename)
-    await click(facts.playback.length ? "Change file" : "Format local file")
-    await wait(`document.querySelector('main')?.textContent.includes(${JSON.stringify(filename)}) && !!document.querySelector('${element}[src]') && !Array.from(document.querySelectorAll('button')).some(e=>e.textContent.trim() === 'Cancel')`)
+    await click(facts.playback.length ? "change file" : "format local file")
+    await wait(`document.querySelector('main')?.textContent.includes(${JSON.stringify(filename)}) && !!document.querySelector('${element}[src]') && !Array.from(document.querySelectorAll('button')).some(e=>e.textContent.trim().toLowerCase() === 'cancel')`)
     await wait(`document.querySelector('${element}')?.readyState >= 2`)
     const played = await js(`(async () => {
       const media = document.querySelector('${element}'); media.muted = true;
@@ -93,10 +93,10 @@ async function run({ window, service, userData, cliplyApp }) {
   assert.equal(await js(`fetch(${JSON.stringify(url)}).then(r=>r.ok).catch(()=>false)`), false)
   service.preview.now = clock
   facts.expiredTokenDeniedWithAdvancedClock = true
-  await click("Back to downloader")
+  await click("download")
   await wait("!document.querySelector('video') && !document.querySelector('audio')")
   assert.equal(service.preview.grant, null)
-  await click("Return to formatter")
+  await click("format")
   await wait("document.querySelector('video')?.readyState >= 2")
   assert.notEqual(service.preview.grant.url, url)
   assert(Math.abs(await js("document.querySelector('video').currentTime") - 2) < 0.2, "route return restores position")
@@ -105,13 +105,13 @@ async function run({ window, service, userData, cliplyApp }) {
   // clock rejection. Reload must retain the position saved before unloading.
   const ttl = service.preview.ttlMs
   service.preview.ttlMs = 1200
-  await click("Back to downloader")
+  await click("download")
   await wait("!document.querySelector('video')")
-  await click("Return to formatter")
+  await click("format")
   await wait("document.querySelector('video')?.readyState >= 2")
-  await wait("Array.from(document.querySelectorAll('[role=alert]')).some(e=>e.textContent.includes('Preview expired'))")
+  await wait("Array.from(document.querySelectorAll('[role=alert]')).some(e=>e.textContent.toLowerCase().includes('preview expired'))")
   service.preview.ttlMs = ttl
-  await click("Reload preview")
+  await click("reload preview")
   await wait("document.querySelector('video')?.readyState >= 2")
   assert(Math.abs(await js("document.querySelector('video').currentTime") - 2) < 0.2, "expiry reload restores position")
   facts.expiryReloadPosition = true
@@ -127,12 +127,12 @@ async function run({ window, service, userData, cliplyApp }) {
   facts.downloadPanel = true
   // Readable decoder failure must retain the probed source and track metadata.
   service.selectFile = async () => path.join(userData, "unsupported.mkv")
-  await click("Change file")
-  await wait("Array.from(document.querySelectorAll('[role=alert]')).some(e=>e.textContent.includes('Browser preview unavailable'))")
+  await click("change file")
+  await wait("Array.from(document.querySelectorAll('[role=alert]')).some(e=>e.textContent.toLowerCase().includes('browser preview unavailable'))")
   assert(service.source)
   facts.unsupportedProbeRetained = true
   service.selectFile = async () => path.join(userData, "preview.mp4")
-  await click("Change file")
+  await click("change file")
   await wait("document.querySelector('video')?.readyState >= 2")
   if (process.env.CLIPLY_SMOKE_EVIDENCE) {
     const dir = process.env.CLIPLY_SMOKE_EVIDENCE
