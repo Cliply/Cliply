@@ -141,10 +141,13 @@ async function prepareMacOS(appOutDir, packager, arch, tools = realTools) {
     throw new Error(`the yt-dlp entry point ${executable} is not a mach-o executable`)
   }
 
-  // order matters: thinning rewrites the file, which drops any signature it
-  // carried, so the slices go first and the signing pass runs over the result
+  // order matters: normalize dereferenced Python.framework duplicates into
+  // canonical macOS framework symlinks first, then thin (rewriting drops prior
+  // signatures), sign every mach-o, seal Python.framework, and audit the result
+  const normalizedFramework = await normalizePythonFramework(engineDir)
   const target = await thinYtdlpEngine(engineDir, arch, tools)
   await signYtdlpEngine(engineDir, tools, signConfig)
+  await sealPythonFramework(normalizedFramework, tools, signConfig)
   await auditYtdlpEngine(engineDir, target, tools)
 
   // ffmpeg and deno are signed above like the engine is, but were never put
@@ -281,6 +284,90 @@ async function requireEngineExecutable(engineDir, platform) {
   }
 
   return executable
+}
+
+/**
+ * Restore canonical macOS `.framework` relative symlinks inside PyInstaller's
+ * bundled `Python.framework` when archive extraction or resource copying
+ * dereferenced `Versions/Current`, `Python`, and `Resources` into duplicate
+ * regular files/directories.
+ *
+ * Without canonical symlinks and a framework bundle seal, Apple's notarization
+ * service rejects `Python.framework/Python` ("The signature of the binary is
+ * invalid" / "bundle format is ambiguous"). Normalizing before thinning also
+ * removes two duplicate copies of the ~15 MB Python binary.
+ */
+async function normalizePythonFramework(engineDir) {
+  const frameworkDir = path.join(engineDir, "_internal", "Python.framework")
+  const versionsDir = path.join(frameworkDir, "Versions")
+  if (!(await directoryExists(versionsDir))) {
+    return null
+  }
+
+  const entries = await fs.readdir(versionsDir, { withFileTypes: true })
+  let versionName = null
+  for (const entry of entries) {
+    if (entry.name === "Current" || entry.isSymbolicLink()) continue
+    if (entry.isDirectory()) {
+      const candidateBinary = path.join(versionsDir, entry.name, "Python")
+      if (await fileExists(candidateBinary)) {
+        versionName = entry.name
+        break
+      }
+    }
+  }
+
+  if (!versionName) {
+    return null
+  }
+
+  const currentLink = path.join(versionsDir, "Current")
+  const topBinaryLink = path.join(frameworkDir, "Python")
+  const topResourcesLink = path.join(frameworkDir, "Resources")
+
+  await fs.rm(topBinaryLink, { recursive: true, force: true })
+  await fs.rm(topResourcesLink, { recursive: true, force: true })
+  await fs.rm(currentLink, { recursive: true, force: true })
+
+  await fs.symlink(versionName, currentLink)
+  await fs.symlink(path.join("Versions", "Current", "Python"), topBinaryLink)
+  if (await directoryExists(path.join(versionsDir, versionName, "Resources"))) {
+    await fs.symlink(
+      path.join("Versions", "Current", "Resources"),
+      topResourcesLink
+    )
+  }
+
+  console.log(
+    `normalized Python.framework bundle symlinks to Versions/${versionName}`
+  )
+
+  return {
+    frameworkDir,
+    versionDir: path.join(versionsDir, versionName),
+    versionName
+  }
+}
+
+async function sealPythonFramework(
+  frameworkInfo,
+  tools = realTools,
+  signConfig = ADHOC_SIGN_CONFIG
+) {
+  if (!frameworkInfo) return
+  const bundleSignConfig = {
+    ...(signConfig || ADHOC_SIGN_CONFIG),
+    entitlements: null
+  }
+  await tools.run(
+    "codesign",
+    buildCodesignArgs(frameworkInfo.versionDir, bundleSignConfig)
+  )
+  await tools.run(
+    "codesign",
+    buildCodesignArgs(frameworkInfo.frameworkDir, bundleSignConfig)
+  )
+  await verifySignature(frameworkInfo.frameworkDir, tools)
 }
 
 /**
@@ -836,6 +923,8 @@ Object.assign(module.exports, {
   requireEngineDir,
   requireEngineExecutable,
   resolveTargetArch,
+  normalizePythonFramework,
+  sealPythonFramework,
   thinYtdlpEngine,
   signYtdlpEngine,
   auditYtdlpEngine,

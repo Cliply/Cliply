@@ -468,6 +468,49 @@ describe("prepareMacOS", () => {
     ).toHaveLength(4)
   })
 
+  it("restores canonical Python.framework symlinks and seals the framework bundle for Apple notarization", async () => {
+    const { appOutDir, packager, resourcesPath } = makePackage("darwin", {
+      engine: {
+        "yt-dlp_macos": true,
+        "_internal/Python.framework/Python": true,
+        "_internal/Python.framework/Resources/Info.plist": false,
+        "_internal/Python.framework/Versions/3.15/Python": true,
+        "_internal/Python.framework/Versions/3.15/Resources/Info.plist": false,
+        "_internal/Python.framework/Versions/Current/Python": true,
+        "_internal/Python.framework/Versions/Current/Resources/Info.plist": false
+      },
+      binaries: FULL_BINARIES.darwin
+    })
+    const tools = makeTools({ archs: () => ["arm64"] })
+
+    await expect(
+      prepareMacOS(appOutDir, packager, ARCH_ARM64, tools)
+    ).resolves.toBeUndefined()
+
+    const fw = path.join(
+      resourcesPath,
+      "binaries",
+      "ytdlp",
+      "_internal",
+      "Python.framework"
+    )
+    expect(fs.lstatSync(path.join(fw, "Versions", "Current")).isSymbolicLink()).toBe(
+      true
+    )
+    expect(fs.readlinkSync(path.join(fw, "Versions", "Current"))).toBe("3.15")
+    expect(fs.lstatSync(path.join(fw, "Python")).isSymbolicLink()).toBe(true)
+    expect(fs.readlinkSync(path.join(fw, "Python"))).toBe(
+      path.join("Versions", "Current", "Python")
+    )
+    expect(fs.lstatSync(path.join(fw, "Resources")).isSymbolicLink()).toBe(true)
+
+    const signedTargets = tools.calls
+      .filter((c) => c[0] === "codesign" && c[1] === "--force")
+      .map((c) => c[c.length - 1])
+    expect(signedTargets).toContain(path.join(fw, "Versions", "3.15"))
+    expect(signedTargets).toContain(fw)
+  })
+
   it("rejects a helper binary that is the wrong architecture", async () => {
     const { appOutDir, packager } = makePackage("darwin", {
       engine: { "yt-dlp_macos": true },
