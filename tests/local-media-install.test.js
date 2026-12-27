@@ -1,8 +1,8 @@
 jest.mock("electron", () => ({ ipcMain: {}, app: {}, dialog: {} }))
 const IPCHandlers = require("../src/main/ipc-handlers")
 
-beforeEach(() => { jest.useFakeTimers(); global.isUpdating = false })
-afterEach(() => { jest.useRealTimers(); delete global.isUpdating; jest.restoreAllMocks() })
+beforeEach(() => { jest.useFakeTimers(); global.isUpdating = false; global.updateDrainComplete = false })
+afterEach(() => { jest.useRealTimers(); delete global.isUpdating; delete global.updateDrainComplete; jest.restoreAllMocks() })
 
 function handlers(shutdown) {
   const instance = Object.create(IPCHandlers.prototype)

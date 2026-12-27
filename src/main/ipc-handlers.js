@@ -2696,8 +2696,24 @@ class IPCHandlers {
       // Both inspection and local writers must drain before installer handoff.
       await this.localMedia.shutdown()
 
-      // set a flag to indicate we're updating
+      // Flush queued telemetry BEFORE calling quitAndInstall so onBeforeQuit
+      // does not need to call event.preventDefault() (which cancels
+      // Squirrel.Mac's [NSApp terminate:nil] relaunch on macOS).
+      if (this.analytics && typeof this.analytics.flush === "function") {
+        let flushTimer = null
+        await Promise.race([
+          Promise.resolve(this.analytics.flush()).catch(() => {}),
+          new Promise((resolve) => {
+            flushTimer = setTimeout(resolve, 1500)
+          })
+        ]).finally(() => {
+          clearTimeout(flushTimer)
+        })
+      }
+
+      // set flags to indicate pre-drain completed and we're updating
       global.isUpdating = true
+      global.updateDrainComplete = true
 
       // use setImmediate to allow the response to be sent before quitting.
       // isSilent=true, isForceRunAfter=true passes `/S --updated --force-run`
@@ -2707,6 +2723,21 @@ class IPCHandlers {
         try {
           console.log("Attempting to quit and install update...")
           this.autoUpdater.quitAndInstall(true, true)
+
+          // Belt-and-suspenders on macOS: once Squirrel.Mac spawns ShipIt
+          // (~100-300ms), ensure the process terminates even if AppKit blocks
+          // [NSApp terminate:nil] so ShipIt can immediately swap & relaunch.
+          if (process.platform === "darwin") {
+            const macExitTimer = setTimeout(() => {
+              const electronApp = require("electron").app
+              if (electronApp && typeof electronApp.exit === "function") {
+                electronApp.exit(0)
+              }
+            }, 2000)
+            if (typeof macExitTimer.unref === "function") {
+              macExitTimer.unref()
+            }
+          }
         } catch (error) {
           console.error("quitAndInstall failed:", error)
           this.capture("app_update_failed", {
